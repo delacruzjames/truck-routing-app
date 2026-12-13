@@ -11,6 +11,7 @@ hour), which is the in/hr rate the risk table uses.
 """
 
 import bisect
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -22,6 +23,7 @@ HOURLY_FIELDS = ('wind_speed_10m', 'wind_gusts_10m', 'rain', 'snowfall')
 FORECAST_DAYS = 8
 GRID_DEGREES = 0.05
 LOCATIONS_PER_REQUEST = 50
+PARALLEL_REQUESTS = 4
 CACHE_SECONDS = 60 * 30
 HOUR_SECONDS = 3600
 
@@ -136,10 +138,11 @@ def get_hourly_forecasts(points):
         else:
             missing.append(cell)
 
-    for start in range(0, len(missing), LOCATIONS_PER_REQUEST):
-        chunk = missing[start:start + LOCATIONS_PER_REQUEST]
-        for cell, forecast in zip(chunk, _fetch(chunk)):
-            forecasts[cell] = forecast
-            cache.set(_cache_key(cell), forecast, CACHE_SECONDS)
+    chunks = [missing[i:i + LOCATIONS_PER_REQUEST] for i in range(0, len(missing), LOCATIONS_PER_REQUEST)]
+    with ThreadPoolExecutor(max_workers=PARALLEL_REQUESTS) as pool:
+        for chunk, results in zip(chunks, pool.map(_fetch, chunks)):
+            for cell, forecast in zip(chunk, results):
+                forecasts[cell] = forecast
+                cache.set(_cache_key(cell), forecast, CACHE_SECONDS)
 
     return [forecasts[cell] for cell in cells]

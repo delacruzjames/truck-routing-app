@@ -70,7 +70,7 @@ def route_miles(route):
     return [m * scale for m in raw_miles]
 
 
-def _point_at(geometry, miles, j, mile):
+def point_at(geometry, miles, j, mile):
     span = miles[j + 1] - miles[j]
     f = min(max((mile - miles[j]) / span, 0.0), 1.0) if span > 0 else 0.0
     return [
@@ -92,7 +92,7 @@ def split_line(geometry, miles, cut_miles):
         while j < len(miles) - 2 and miles[j + 1] <= cut:
             j += 1
             current.append(list(geometry[j]))
-        point = _point_at(geometry, miles, j, cut)
+        point = point_at(geometry, miles, j, cut)
         current.append(point)
         pieces.append(current)
         current = [point]

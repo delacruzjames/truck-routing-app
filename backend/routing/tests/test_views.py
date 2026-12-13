@@ -146,6 +146,24 @@ def test_response_includes_summaries_and_recommendation(monkeypatch, weather):
     assert b['summary']['worst_level'] == 'Low'
 
 
+def test_weather_heatmap_returns_hour_by_point_arrays(one_route, monkeypatch):
+    from routing import heatmap
+    monkeypatch.setattr(heatmap, 'get_hourly_forecasts', lambda points: [constant_forecast()] * len(points))
+
+    response = APIClient().post('/api/weather/heatmap', TRIP, format='json')
+
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body['hours']) == len(body['risk']) == len(body['wind_mph'])
+    assert len(body['risk'][0]) == len(body['points']) > 0
+
+
+def test_weather_heatmap_requires_load():
+    response = APIClient().post('/api/weather/heatmap', {'origin': 'A', 'destination': 'B'}, format='json')
+    assert response.status_code == 400
+    assert 'load_lb' in response.json()
+
+
 def test_light_load_is_not_escalated(one_route, weather):
     weather.forecast = constant_forecast(wind=40)
     checkpoint = post_trip(load_lb=20000).json()['routes'][0]['checkpoints'][1]
