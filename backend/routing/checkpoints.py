@@ -63,6 +63,44 @@ def _segment_miles(targets, total_miles):
     return segments
 
 
+def route_miles(route):
+    """Mile marker of every geometry point, scaled to the provider's road distance."""
+    raw_miles = cumulative_miles(route.geometry)
+    scale = route.distance_miles / raw_miles[-1] if raw_miles[-1] > 0 else 1.0
+    return [m * scale for m in raw_miles]
+
+
+def _point_at(geometry, miles, j, mile):
+    span = miles[j + 1] - miles[j]
+    f = min(max((mile - miles[j]) / span, 0.0), 1.0) if span > 0 else 0.0
+    return [
+        geometry[j][0] + (geometry[j + 1][0] - geometry[j][0]) * f,
+        geometry[j][1] + (geometry[j + 1][1] - geometry[j][1]) * f,
+    ]
+
+
+def split_line(geometry, miles, cut_miles):
+    """Cut the line at each mile in `cut_miles` (ascending); returns len(cut_miles) + 1 pieces.
+
+    Cut points are interpolated, so neighbouring pieces share an endpoint and the
+    pieces drawn together look exactly like the original line.
+    """
+    pieces = []
+    current = [list(geometry[0])]
+    j = 0
+    for cut in cut_miles:
+        while j < len(miles) - 2 and miles[j + 1] <= cut:
+            j += 1
+            current.append(list(geometry[j]))
+        point = _point_at(geometry, miles, j, cut)
+        current.append(point)
+        pieces.append(current)
+        current = [point]
+    current.extend(list(p) for p in geometry[j + 1:])
+    pieces.append(current)
+    return pieces
+
+
 def build_checkpoints(route, departure, interval_miles):
     if interval_miles not in INTERVAL_CHOICES:
         raise ValueError(f'interval_miles must be one of {INTERVAL_CHOICES}')
@@ -72,9 +110,7 @@ def build_checkpoints(route, departure, interval_miles):
         lat, lon = geometry[0]
         return [Checkpoint(0, 0.0, lat, lon, departure, 0.0, 0.0)]
 
-    raw_miles = cumulative_miles(geometry)
-    scale = route.distance_miles / raw_miles[-1] if raw_miles[-1] > 0 else 1.0
-    miles = [m * scale for m in raw_miles]
+    miles = route_miles(route)
     total = miles[-1]
     timeline = route.timeline or [route.duration_s * m / total if total else 0.0 for m in miles]
 

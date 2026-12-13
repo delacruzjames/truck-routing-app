@@ -49,11 +49,17 @@ export interface RouteSummary {
   worst_level: RiskLevel
 }
 
+export interface RiskSegment {
+  level: RiskLevel
+  geometry: LatLon[]
+}
+
 export interface RouteOption {
   id: string
   distance_miles: number
   duration_s: number
   geometry: LatLon[]
+  risk_segments: RiskSegment[]
   summary: RouteSummary
   rank: number
   recommended: boolean

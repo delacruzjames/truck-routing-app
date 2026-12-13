@@ -3,7 +3,8 @@ import type { FormEvent } from 'react'
 import 'leaflet/dist/leaflet.css'
 import './App.css'
 import { INTERVAL_OPTIONS, fetchTripPlan, formatDuration, formatEta, toDateTimeLocal } from './api'
-import type { IntervalMiles, TripPlan } from './api'
+import type { Checkpoint, IntervalMiles, TripPlan } from './api'
+import RouteDetails from './components/RouteDetails'
 import RouteMap from './components/RouteMap'
 import { RISK_COLORS, RISK_LEVELS, ROUTE_COLORS } from './constants'
 
@@ -21,8 +22,16 @@ function App() {
   const [loadLb, setLoadLb] = useState('42000')
   const [plan, setPlan] = useState<TripPlan | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [focusedCheckpoint, setFocusedCheckpoint] = useState<Checkpoint | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const selectedRoute = plan?.routes.find((r) => r.id === selectedId) ?? null
+
+  function selectRoute(id: string) {
+    setSelectedId(id)
+    setFocusedCheckpoint(null)
+  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -38,6 +47,7 @@ function App() {
       })
       setPlan(result)
       setSelectedId(result.recommendation.route_id)
+      setFocusedCheckpoint(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong')
     } finally {
@@ -118,7 +128,7 @@ function App() {
                     type="button"
                     className={`route-card${route.id === selectedId ? ' selected' : ''}`}
                     style={{ borderLeftColor: ROUTE_COLORS[route.id] }}
-                    onClick={() => setSelectedId(route.id)}
+                    onClick={() => selectRoute(route.id)}
                   >
                     <strong>
                       Route {route.id}
@@ -142,8 +152,16 @@ function App() {
           </ul>
         )}
 
+        {selectedRoute && (
+          <RouteDetails
+            route={selectedRoute}
+            focusedIndex={focusedCheckpoint?.index ?? null}
+            onFocus={setFocusedCheckpoint}
+          />
+        )}
+
         <div className="legend">
-          <span>Checkpoint risk</span>
+          <span>Risk level (route line and checkpoints)</span>
           {RISK_LEVELS.map((level) => (
             <span key={level} className="legend-item">
               <i style={{ background: RISK_COLORS[level] }} />
@@ -152,7 +170,7 @@ function App() {
           ))}
         </div>
       </aside>
-      <RouteMap plan={plan} selectedId={selectedId} onSelect={setSelectedId} />
+      <RouteMap plan={plan} selectedId={selectedId} onSelect={selectRoute} focusedCheckpoint={focusedCheckpoint} />
     </div>
   )
 }
