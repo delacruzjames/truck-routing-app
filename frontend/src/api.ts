@@ -1,3 +1,5 @@
+import type { RiskLevel } from './constants'
+
 export type LatLon = [number, number]
 
 export const INTERVAL_OPTIONS = [10, 25, 50] as const
@@ -9,6 +11,23 @@ export interface Place {
   lon: number
 }
 
+export interface WeatherSample {
+  time: string
+  wind_mph: number
+  gust_mph: number
+  rain_in_hr: number
+  snow_in_hr: number
+}
+
+export interface CheckpointRisk {
+  level: RiskLevel
+  score: number
+  wind: RiskLevel
+  rain: RiskLevel
+  snow: RiskLevel
+  reasons: string[]
+}
+
 export interface Checkpoint {
   index: number
   mile: number
@@ -17,6 +36,8 @@ export interface Checkpoint {
   eta: string
   elapsed_s: number
   segment_miles: number
+  weather: WeatherSample
+  risk: CheckpointRisk
 }
 
 export interface RouteOption {
@@ -30,6 +51,7 @@ export interface RouteOption {
 export interface RouteOptionsResponse {
   departure_time: string
   interval_miles: IntervalMiles
+  load_lb: number
   origin: Place
   destination: Place
   routes: RouteOption[]
@@ -40,6 +62,7 @@ export interface TripRequest {
   destination: string
   departureTime: Date
   intervalMiles: IntervalMiles
+  loadLb: number
 }
 
 function errorMessage(body: unknown, status: number): string {
@@ -59,6 +82,7 @@ export async function fetchRouteOptions(trip: TripRequest): Promise<RouteOptions
       destination: trip.destination,
       departure_time: trip.departureTime.toISOString(),
       interval_miles: trip.intervalMiles,
+      load_lb: trip.loadLb,
     }),
   })
   const body = await res.json().catch(() => null)
