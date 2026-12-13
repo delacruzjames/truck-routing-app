@@ -8,14 +8,9 @@ djangorestframework==3.18.3
 drf-spectacular==0.30.0
 idna==3.22
 inflection==0.6.1
-iniconfig==2.3.1
 jsonschema==4.26.0
 jsonschema-specifications==2025.9.1
 packaging==26.4
-pluggy==1.7.0
-Pygments==2.21.0
-pytest==9.2.0
-pytest-django==4.14.0
 python-dotenv==1.2.4
 PyYAML==6.0.4
 referencing==0.37.0

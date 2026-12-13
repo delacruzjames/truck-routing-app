@@ -15,3 +15,8 @@ dist/
 .DS_Store
 .vscode/
 .idea/
+
+# Vercel
+.vercel/
+.vercel
+.env*
