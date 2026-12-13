@@ -4,7 +4,7 @@ A React + Django web app that helps a truck driver choose the safest route based
 
 The driver enters an origin, a destination, a departure time and a load weight. The backend fetches three truck route options, samples the forecast along each route at the time the truck is expected to be there, scores the risk with the assessment's rules, and recommends a route. The frontend shows the routes, checkpoints and a weather heatmap on a map.
 
-> **Status:** work in progress. Done: project setup, Docker, API docs, risk engine, geocoding and route options, checkpoints with ETAs, forecast weather and risk at each checkpoint, route preview map. Next: recommendation, full map UI, heatmap. See [Roadmap](#roadmap).
+**Live app:** [truck-routing-app-zeta.vercel.app](https://truck-routing-app-zeta.vercel.app) · **API docs:** [/api/docs](https://truck-routing-app-zeta.vercel.app/api/docs)
 
 ## Contents
 
@@ -21,6 +21,7 @@ The driver enters an origin, a destination, a departure time and a load weight. 
 - [Testing](#testing)
 - [Project structure](#project-structure)
 - [Configuration](#configuration)
+- [Deployment](#deployment)
 - [Design decisions and limitations](#design-decisions-and-limitations)
 - [Roadmap](#roadmap)
 
@@ -302,6 +303,23 @@ Settings are read from `backend/.env` (template: [`backend/.env.example`](backen
 | `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Comma-separated host names |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` | Frontend origin(s) allowed to call the API |
 
+## Deployment
+
+The app is hosted on Vercel as one project with two [services](https://vercel.com/docs/services), configured in [`vercel.json`](vercel.json):
+
+- `frontend`: the Vite build of `frontend/`, served as static files. Unknown paths fall back to `index.html`.
+- `backend`: Django from `backend/`, running as a Python function through `config/wsgi.py` (60-second limit).
+
+Requests to `/api/*` go to Django, and everything else goes to the frontend. Both run on the same domain, so the browser needs no CORS and the frontend keeps calling relative `/api/...` URLs, just like with the Vite proxy locally.
+
+On Vercel (the `VERCEL` variable is set), Django also allows `*.vercel.app` hosts and trusts the proxy's HTTPS header. Production installs only `backend/requirements.txt`; test tools are in `backend/requirements-dev.txt`, which the Docker image uses.
+
+Environment variables set in the Vercel project: `ORS_API_KEY`, `DJANGO_SECRET_KEY` and `DJANGO_DEBUG=false`.
+
+Pushing to GitHub deploys automatically: `main` goes to production and other branches get a preview URL. To deploy manually from the repository root: `vercel deploy --prod`.
+
+The in-memory cache lives in each function instance. A warm instance answers a repeated plan in about 1 s, while a cold one takes about 6 s, mostly OpenRouteService.
+
 ## Design decisions and limitations
 
 - **Sustained wind, not gusts.** The assessment says "wind", so the rules use sustained wind speed. Gusts would be a more conservative option.
@@ -313,7 +331,7 @@ Settings are read from `backend/.env` (template: [`backend/.env.example`](backen
 - **No driver rest breaks.** ETAs assume continuous driving at the provider's estimated speeds. Hours-of-service rules (for example a 30-minute break after 8 hours and a 10-hour rest after 11 hours of driving) would push later checkpoints into later forecast hours.
 - **ETA display timezone.** ETAs are sent in UTC and shown in the browser's timezone, not the local timezone at each checkpoint.
 - **OpenRouteService endpoint.** The legacy host `api.openrouteservice.org` was retired on 2026-11-24; the app uses `api.heigit.org/openrouteservice`.
-- **Development setup only.** Docker runs Django's dev server and Vite's dev server. Production hosting is part of Step 10.
+- **Serverless cache.** On Vercel each function instance has its own in-memory cache, so a request on a new instance fetches fresh data. A shared cache (Redis) would fix this.
 
 ## Roadmap
 
@@ -326,4 +344,4 @@ Settings are read from `backend/.env` (template: [`backend/.env.example`](backen
 - [x] Step 7 – `POST /api/routes/plan` endpoint
 - [x] Step 8 – Full trip form, risk-colored routes, checkpoint popups, route summaries
 - [x] Step 9 – Weather heatmap with a 0–48 hour forecast slider
-- [ ] Step 10 – Deployment, final docs, walkthrough video
+- [x] Step 10 – Deployment, final docs, walkthrough video
