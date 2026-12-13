@@ -76,6 +76,17 @@ class PlaceSerializer(serializers.Serializer):
     lon = serializers.FloatField()
 
 
+class RouteSummarySerializer(serializers.Serializer):
+    miles_by_level = serializers.DictField(
+        child=serializers.FloatField(), help_text='Road miles at each risk level (keys: Low ... No Travel)'
+    )
+    severe_miles = serializers.FloatField(help_text='Severe or No Travel miles')
+    high_miles = serializers.FloatField()
+    no_travel_miles = serializers.FloatField()
+    average_risk = serializers.FloatField(help_text='Mile-weighted mean score, 0 (Low) to 4 (No Travel)')
+    worst_level = serializers.CharField()
+
+
 class RouteSerializer(serializers.Serializer):
     id = serializers.CharField()
     distance_miles = serializers.FloatField()
@@ -84,7 +95,17 @@ class RouteSerializer(serializers.Serializer):
         child=serializers.ListField(child=serializers.FloatField()),
         help_text='Route line as [[lat, lon], ...]',
     )
+    summary = RouteSummarySerializer()
+    rank = serializers.IntegerField(help_text='1 = recommended')
+    recommended = serializers.BooleanField()
     checkpoints = CheckpointSerializer(many=True)
+
+
+class RecommendationSerializer(serializers.Serializer):
+    route_id = serializers.CharField()
+    ranking = serializers.ListField(child=serializers.CharField(), help_text='Route ids, best first')
+    reason = serializers.CharField(help_text='Which ranking criterion decided, compared with the runner-up')
+    warning = serializers.CharField(allow_null=True, help_text='Set when even the best route has Severe or No Travel miles')
 
 
 class RouteOptionsResponseSerializer(serializers.Serializer):
@@ -93,4 +114,5 @@ class RouteOptionsResponseSerializer(serializers.Serializer):
     load_lb = serializers.FloatField()
     origin = PlaceSerializer()
     destination = PlaceSerializer()
+    recommendation = RecommendationSerializer()
     routes = RouteSerializer(many=True)

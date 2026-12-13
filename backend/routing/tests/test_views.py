@@ -126,6 +126,26 @@ def test_checkpoints_include_weather_at_eta_and_risk(one_route, weather):
     assert 'Load 45,000 lb raises wind risk from High to Severe' in checkpoint['risk']['reasons']
 
 
+def test_response_includes_summaries_and_recommendation(monkeypatch, weather):
+    monkeypatch.setattr(views, 'geocode', lambda q: Place(q, 39.7, -105.0))
+    monkeypatch.setattr(views, 'get_route_options', lambda o, d: [
+        Route(geometry=[[0.0, 0.0], [0.0, 2.0]], distance_miles=100, duration_s=9000),
+        Route(geometry=[[0.0, 0.0], [0.0, 2.0]], distance_miles=100, duration_s=7200),
+    ])
+
+    body = post_trip().json()
+
+    assert body['recommendation']['route_id'] == 'B'  # same weather, faster
+    assert body['recommendation']['ranking'] == ['B', 'A']
+    assert 'travel time' in body['recommendation']['reason']
+    a, b = body['routes']
+    assert (a['rank'], a['recommended']) == (2, False)
+    assert (b['rank'], b['recommended']) == (1, True)
+    assert b['summary']['miles_by_level']['Low'] == 100
+    assert b['summary']['severe_miles'] == 0
+    assert b['summary']['worst_level'] == 'Low'
+
+
 def test_light_load_is_not_escalated(one_route, weather):
     weather.forecast = constant_forecast(wind=40)
     checkpoint = post_trip(load_lb=20000).json()['routes'][0]['checkpoints'][1]

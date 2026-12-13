@@ -15,6 +15,7 @@ The driver enters an origin, a destination, a departure time and a load weight. 
 - [Route options](#route-options)
 - [Checkpoints and ETAs](#checkpoints-and-etas)
 - [Weather at each checkpoint](#weather-at-each-checkpoint)
+- [Recommendation](#recommendation)
 - [API](#api)
 - [Testing](#testing)
 - [Project structure](#project-structure)
@@ -122,9 +123,10 @@ OpenRouteService only returns native alternative routes for short trips (about 1
 2. Take the trip's midpoint and push it sideways (perpendicular to the direction of travel) by 15% of the trip distance, clamped to 8–80 miles; then 30% if more routes are needed.
 3. Route origin → via-point → destination, alternating left and right.
 4. Drop any route within 1.5% of an existing route's distance (a duplicate), and skip via-points that can't be routed (lakes, borders).
-5. Return up to three routes, fastest first, labeled A, B, C.
+5. Reject poor detours: a via-point near a dead-end road makes the route drive out and back, so the same points appear twice in its line. Detours where more than 3% of points repeat, or that take more than twice as long as the fastest route, are discarded. If needed, 45% offsets are tried as well.
+6. Return up to three routes, fastest first, labeled A, B, C.
 
-Example, Denver, CO to Salt Lake City, UT: A 491 mi / 10.2 h, B 562 mi / 12.5 h (north through Wyoming on I-80), C 632 mi / 17.2 h.
+Example, Denver, CO to Salt Lake City, UT: A 491 mi / 10.2 h and B 528 mi / 10.6 h. A 632 mi / 17.2 h out-and-back detour is rejected, so only two routes are offered.
 
 ## Checkpoints and ETAs
 
@@ -149,6 +151,22 @@ Implemented in [`backend/routing/services/weather.py`](backend/routing/services/
 5. **Risk.** Each sample is scored by `risk.py` with the trip's load weight. Wind gusts are returned for context, but the rules use sustained wind as the assessment specifies.
 
 Example, Denver to Salt Lake City: the first request takes about 8 seconds (mostly routing); repeating it takes about 0.04 seconds from cache.
+
+## Recommendation
+
+Implemented in [`backend/routing/recommendation.py`](backend/routing/recommendation.py).
+
+Each route gets a summary built from its checkpoints' segment miles: miles at each risk level, Severe miles, High miles, the **mile-weighted average risk** (score 0 = Low to 4 = No Travel), and the worst level. A short segment with bad weather counts for less than a long one.
+
+Routes are ranked by these criteria in order. A later criterion only matters when every earlier one ties:
+
+0. **Any No Travel miles.** A route with a No Travel stretch ranks after every route without one.
+1. **Fewest Severe miles.** No Travel miles count as Severe miles too.
+2. **Fewest High miles.**
+3. **Lowest average risk.**
+4. **Shortest travel time.**
+
+Miles are compared at 0.1-mile precision and the average at 0.01, so float noise can't decide a tie. The response includes the ranking, a sentence naming the criterion that decided it (for example "Route B has the fewest Severe miles (0 vs 12.5 on Route A)"), and a warning when even the recommended route has Severe or No Travel miles. The UI selects the recommended route first and lists the routes in ranked order.
 
 ## API
 
@@ -205,11 +223,12 @@ Returns the geocoded `origin` and `destination`, and `routes`: each with `id`, `
 make test
 ```
 
-103 backend tests, all offline (external APIs are replaced with fake responses), covering:
+119 backend tests, all offline (external APIs are replaced with fake responses), covering:
 
 - every threshold edge for wind, rain and snow, and each load rule at exactly 30,000 / 40,000 lb and one pound above
 - geocoding: coordinate input, caching, unknown places, network failures
-- routing: detour alternatives, duplicate removal, failed detours, provider errors, `[lon, lat]` conversion, caching, per-step timelines
+- recommendation: each ranking criterion deciding on its own, No Travel ranked last, the travel-time tie-break, mile-weighted average risk, rounding noise, reason and warning text
+- routing: detour alternatives, duplicate removal, out-and-back and too-slow detours rejected, failed detours, provider errors, `[lon, lat]` conversion, caching, per-step timelines
 - checkpoints: placement for each interval, interpolated positions, constant-speed and step-based ETAs, segment miles summing to the route distance, merging a checkpoint next to the destination
 - weather: nearest-hour selection, units and request parameters, grid-cell sharing, chunked batches, caching, missing values, single vs. multiple location responses, outages
 - API endpoints: response shapes, weather and load-adjusted risk per checkpoint, one batched forecast lookup per plan, departure / interval / load validation (`400`) and upstream failures (`502`)
@@ -229,6 +248,7 @@ truck-routing-app/
 │       ├── checkpoints.py      checkpoints every N miles, ETAs, segment miles
 │       ├── geo.py              distance / bearing / midpoint helpers
 │       ├── planner.py          checkpoints + forecast at ETA + risk, per route
+│       ├── recommendation.py   route summaries and ranking
 │       ├── services/
 │       │   ├── geocoding.py    Nominatim client
 │       │   ├── routing.py      OpenRouteService client + alternatives
@@ -262,7 +282,7 @@ Settings are read from `backend/.env` (template: [`backend/.env.example`](backen
 - **No database.** Every plan is computed from live data, so nothing is stored. Django's admin, auth and session apps are removed.
 - **In-memory cache.** Fine for a single server process. Several processes would need a shared cache such as Redis.
 - **Truck restrictions.** Routes use the heavy goods vehicle profile but don't yet pass vehicle weight or dimensions, so weight-limited bridges aren't avoided.
-- **Detour quality.** A sideways via-point can land near a dead-end road, producing a route that goes out and back. Planned fix: discard detours that are much slower than the fastest route.
+- **Fewer than three routes.** If every detour is rejected as a duplicate, an out-and-back, or too slow, the app returns two routes (or one) rather than a misleading third option.
 - **Nearest forecast hour.** A checkpoint uses the forecast hour closest to its ETA rather than interpolating between hours. Hourly forecasts are themselves estimates, so interpolation would add little.
 - **No driver rest breaks.** ETAs assume continuous driving at the provider's estimated speeds. Hours-of-service rules (for example a 30-minute break after 8 hours and a 10-hour rest after 11 hours of driving) would push later checkpoints into later forecast hours.
 - **ETA display timezone.** ETAs are sent in UTC and shown in the browser's timezone, not the local timezone at each checkpoint.
@@ -276,7 +296,7 @@ Settings are read from `backend/.env` (template: [`backend/.env.example`](backen
 - [x] Step 3 – Geocoding and three route options, route preview map
 - [x] Step 4 – Checkpoints every 10 / 25 / 50 miles with ETAs
 - [x] Step 5 – Hourly forecast at each checkpoint's ETA (Open-Meteo)
-- [ ] Step 6 – Route recommendation (Severe miles, High miles, average risk, travel time)
+- [x] Step 6 – Route recommendation (Severe miles, High miles, average risk, travel time)
 - [ ] Step 7 – `POST /api/routes/plan` endpoint
 - [ ] Step 8 – Full trip form, risk-colored routes, checkpoint popups, route summaries
 - [ ] Step 9 – Weather heatmap with a 0–48 hour forecast slider

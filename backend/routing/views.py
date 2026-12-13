@@ -83,7 +83,7 @@ def route_options(request):
     interval = params.validated_data['interval_miles']
     load_lb = params.validated_data['load_lb']
     try:
-        planned = plan_routes(routes, departure, interval, load_lb)
+        plan = plan_routes(routes, departure, interval, load_lb)
     except WeatherError as exc:
         raise UpstreamServiceError(str(exc))
 
@@ -93,5 +93,5 @@ def route_options(request):
         'load_lb': load_lb,
         'origin': origin.to_dict(),
         'destination': destination.to_dict(),
-        'routes': [route.to_dict() for route in planned],
+        **plan.to_dict(),
     })

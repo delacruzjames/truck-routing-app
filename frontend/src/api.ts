@@ -40,12 +40,31 @@ export interface Checkpoint {
   risk: CheckpointRisk
 }
 
+export interface RouteSummary {
+  miles_by_level: Record<RiskLevel, number>
+  severe_miles: number
+  high_miles: number
+  no_travel_miles: number
+  average_risk: number
+  worst_level: RiskLevel
+}
+
 export interface RouteOption {
   id: string
   distance_miles: number
   duration_s: number
   geometry: LatLon[]
+  summary: RouteSummary
+  rank: number
+  recommended: boolean
   checkpoints: Checkpoint[]
+}
+
+export interface Recommendation {
+  route_id: string
+  ranking: string[]
+  reason: string
+  warning: string | null
 }
 
 export interface RouteOptionsResponse {
@@ -54,6 +73,7 @@ export interface RouteOptionsResponse {
   load_lb: number
   origin: Place
   destination: Place
+  recommendation: Recommendation
   routes: RouteOption[]
 }
 

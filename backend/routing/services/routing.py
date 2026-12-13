@@ -22,10 +22,13 @@ METERS_PER_MILE = 1609.344
 TARGET_ROUTES = 3
 NATIVE_ALTERNATIVES_MAX_MILES = 55
 # Sideways offsets for via-points, as a fraction of the straight-line trip distance.
-DETOUR_OFFSETS = (0.15, -0.15, 0.3, -0.3)
+DETOUR_OFFSETS = (0.15, -0.15, 0.3, -0.3, 0.45, -0.45)
 DETOUR_MIN_MILES = 8
 DETOUR_MAX_MILES = 80
 DUPLICATE_DISTANCE_RATIO = 0.015
+# A via-point near a dead-end road makes the route drive out and back on the same road.
+MAX_BACKTRACK_RATIO = 0.03
+MAX_DETOUR_SLOWDOWN = 2.0
 CACHE_SECONDS = 60 * 60
 
 
@@ -127,6 +130,25 @@ def _is_duplicate(route, existing):
     )
 
 
+def _backtrack_ratio(route):
+    """Share of geometry points the route has already passed through earlier."""
+    seen = set()
+    repeats = 0
+    for lat, lon in route.geometry:
+        key = (round(lat, 5), round(lon, 5))
+        if key in seen:
+            repeats += 1
+        seen.add(key)
+    return repeats / len(route.geometry) if route.geometry else 0.0
+
+
+def _is_reasonable_detour(route, fastest):
+    return (
+        _backtrack_ratio(route) <= MAX_BACKTRACK_RATIO
+        and route.duration_s <= MAX_DETOUR_SLOWDOWN * fastest.duration_s
+    )
+
+
 def _detour_via_points(origin, destination):
     trip_miles = haversine_miles(origin, destination)
     center = midpoint(origin, destination)
@@ -162,13 +184,15 @@ def get_route_options(origin, destination, count=TARGET_ROUTES):
     if not routes:
         raise RoutingError('No route found between these locations')
 
+    fastest = min(routes, key=lambda r: r.duration_s)
     for via in _detour_via_points(origin, destination):
         if len(routes) >= count:
             break
         try:
-            add_unique(_request([origin, via, destination]))
+            candidates = _request([origin, via, destination])
         except RoutingError:
             continue  # e.g. the via-point landed in a lake or across a border
+        add_unique(c for c in candidates if _is_reasonable_detour(c, fastest))
 
     routes = sorted(routes[:count], key=lambda r: r.duration_s)
     cache.set(cache_key, routes, CACHE_SECONDS)
