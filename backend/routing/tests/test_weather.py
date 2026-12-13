@@ -94,7 +94,8 @@ def test_results_keep_input_order_and_share_cells(open_meteo):
 def test_large_requests_are_chunked(open_meteo):
     points = [(30 + i * 0.1, -100.0) for i in range(weather.LOCATIONS_PER_REQUEST + 5)]
     assert len(get_hourly_forecasts(points)) == len(points)
-    assert [len(c['latitude'].split(',')) for c in open_meteo.calls] == [weather.LOCATIONS_PER_REQUEST, 5]
+    # Chunks are fetched in parallel, so calls may arrive in any order.
+    assert sorted(len(c['latitude'].split(',')) for c in open_meteo.calls) == [5, weather.LOCATIONS_PER_REQUEST]
 
 
 def test_forecasts_are_cached(open_meteo):

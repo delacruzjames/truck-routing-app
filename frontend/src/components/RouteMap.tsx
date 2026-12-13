@@ -2,9 +2,11 @@ import { useEffect, useRef } from 'react'
 import { CircleMarker, MapContainer, Pane, Polyline, Popup, TileLayer, Tooltip, useMap } from 'react-leaflet'
 import { latLngBounds } from 'leaflet'
 import type { CircleMarker as LeafletCircleMarker } from 'leaflet'
-import type { Checkpoint, RouteOption, TripPlan } from '../api'
+import type { Checkpoint, Heatmap, LatLon, RouteOption, TripPlan } from '../api'
 import { formatDuration, formatEta } from '../api'
+import type { HeatmapMetric } from '../constants'
 import { RISK_COLORS, ROUTE_COLORS } from '../constants'
+import HeatmapLayer from './HeatmapLayer'
 
 const US_CENTER: [number, number] = [39.5, -98.35]
 const FOCUS_ZOOM = 10
@@ -117,9 +119,22 @@ interface Props {
   selectedId: string | null
   onSelect: (id: string) => void
   focusedCheckpoint: Checkpoint | null
+  heatmap: Heatmap | null
+  heatmapHour: number
+  heatmapMetric: HeatmapMetric
+  truck: LatLon | null
 }
 
-export default function RouteMap({ plan, selectedId, onSelect, focusedCheckpoint }: Props) {
+export default function RouteMap({
+  plan,
+  selectedId,
+  onSelect,
+  focusedCheckpoint,
+  heatmap,
+  heatmapHour,
+  heatmapMetric,
+  truck,
+}: Props) {
   const others = plan?.routes.filter((r) => r.id !== selectedId) ?? []
   const selected = plan?.routes.find((r) => r.id === selectedId)
 
@@ -129,6 +144,9 @@ export default function RouteMap({ plan, selectedId, onSelect, focusedCheckpoint
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
+      {heatmap && heatmapMetric !== 'off' && (
+        <HeatmapLayer heatmap={heatmap} hour={heatmapHour} metric={heatmapMetric} />
+      )}
       {others.map((route) => (
         <Polyline
           key={route.id}
@@ -151,6 +169,17 @@ export default function RouteMap({ plan, selectedId, onSelect, focusedCheckpoint
             focused={checkpoint === focusedCheckpoint}
           />
         ))}
+        {truck && heatmap && (
+          <CircleMarker
+            center={truck}
+            radius={9}
+            pathOptions={{ color: '#fff', weight: 3, fillColor: '#111827', fillOpacity: 1 }}
+          >
+            <Tooltip permanent direction="top" offset={[0, -10]}>
+              Truck at +{heatmapHour} h
+            </Tooltip>
+          </CircleMarker>
+        )}
       </Pane>
       {plan && (
         <>

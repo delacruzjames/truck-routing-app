@@ -3,10 +3,13 @@ import type { FormEvent } from 'react'
 import 'leaflet/dist/leaflet.css'
 import './App.css'
 import { INTERVAL_OPTIONS, fetchTripPlan, formatDuration, formatEta, toDateTimeLocal } from './api'
-import type { Checkpoint, IntervalMiles, TripPlan } from './api'
+import type { Checkpoint, IntervalMiles, TripPlan, TripRequest } from './api'
+import HeatmapControls from './components/HeatmapControls'
 import RouteDetails from './components/RouteDetails'
 import RouteMap from './components/RouteMap'
 import { RISK_COLORS, RISK_LEVELS, ROUTE_COLORS } from './constants'
+import { truckPosition } from './trip'
+import { useHeatmap } from './useHeatmap'
 
 function nextQuarterHour(): Date {
   const date = new Date()
@@ -26,7 +29,11 @@ function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const heat = useHeatmap()
+
   const selectedRoute = plan?.routes.find((r) => r.id === selectedId) ?? null
+  const heatTime = heat.heatmap?.hours[heat.hour]
+  const truck = selectedRoute && heatTime ? truckPosition(selectedRoute, new Date(heatTime)) : null
 
   function selectRoute(id: string) {
     setSelectedId(id)
@@ -37,17 +44,20 @@ function App() {
     event.preventDefault()
     setLoading(true)
     setError(null)
+    const trip: TripRequest = {
+      origin,
+      destination,
+      departureTime: new Date(departure),
+      intervalMiles,
+      loadLb: Number(loadLb),
+    }
     try {
-      const result = await fetchTripPlan({
-        origin,
-        destination,
-        departureTime: new Date(departure),
-        intervalMiles,
-        loadLb: Number(loadLb),
-      })
+      const result = await fetchTripPlan(trip)
       setPlan(result)
       setSelectedId(result.recommendation.route_id)
       setFocusedCheckpoint(null)
+      // Routes are cached by now, so the corridor heatmap only waits on the forecast.
+      void heat.load(trip)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong')
     } finally {
@@ -170,7 +180,31 @@ function App() {
           ))}
         </div>
       </aside>
-      <RouteMap plan={plan} selectedId={selectedId} onSelect={selectRoute} focusedCheckpoint={focusedCheckpoint} />
+      <div className="map-area">
+        <RouteMap
+          plan={plan}
+          selectedId={selectedId}
+          onSelect={selectRoute}
+          focusedCheckpoint={focusedCheckpoint}
+          heatmap={heat.heatmap}
+          heatmapHour={heat.hour}
+          heatmapMetric={heat.metric}
+          truck={truck}
+        />
+        {plan && (
+          <HeatmapControls
+            heatmap={heat.heatmap}
+            loading={heat.loading}
+            error={heat.error}
+            hour={heat.hour}
+            onHour={heat.setHour}
+            metric={heat.metric}
+            onMetric={heat.setMetric}
+            playing={heat.playing}
+            onPlaying={heat.setPlaying}
+          />
+        )}
+      </div>
     </div>
   )
 }

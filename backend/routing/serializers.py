@@ -50,6 +50,28 @@ class TripPlanRequestSerializer(serializers.Serializer):
         return value
 
 
+class HeatmapRequestSerializer(TripPlanRequestSerializer):
+    interval_miles = None
+
+
+class HeatmapResponseSerializer(serializers.Serializer):
+    spacing_miles = serializers.FloatField(help_text='Distance between grid points')
+    hours = serializers.ListField(
+        child=serializers.DateTimeField(), help_text='Forecast hours; index 0 is the departure hour'
+    )
+    points = serializers.ListField(
+        child=serializers.ListField(child=serializers.FloatField()), help_text='Grid points as [[lat, lon], ...]'
+    )
+    risk = serializers.ListField(
+        child=serializers.ListField(child=serializers.IntegerField()),
+        help_text='risk[hour][point]: load-adjusted level, 0 = Low ... 4 = No Travel',
+    )
+    wind_mph = serializers.ListField(
+        child=serializers.ListField(child=serializers.IntegerField()),
+        help_text='wind_mph[hour][point]: sustained wind',
+    )
+
+
 class WeatherSampleSerializer(serializers.Serializer):
     time = serializers.DateTimeField(help_text='Forecast hour used (nearest to the ETA)')
     wind_mph = serializers.FloatField()

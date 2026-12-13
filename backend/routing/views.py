@@ -5,9 +5,12 @@ from rest_framework.decorators import api_view
 from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.response import Response
 
+from .heatmap import build_heatmap
 from .planner import plan_routes
 from .risk import assess_checkpoint
 from .serializers import (
+    HeatmapRequestSerializer,
+    HeatmapResponseSerializer,
     RiskAssessRequestSerializer,
     RiskAssessResponseSerializer,
     TripPlanRequestSerializer,
@@ -51,6 +54,20 @@ def assess_risk(request):
     return Response(assess_checkpoint(**params.validated_data).to_dict())
 
 
+def _trip_routes(data):
+    """Geocode the trip and fetch its route options (both cached), mapping failures to HTTP errors."""
+    try:
+        origin = geocode(data['origin'])
+        destination = geocode(data['destination'])
+    except GeocodingError as exc:
+        raise ValidationError({'location': str(exc)})
+    try:
+        routes = get_route_options(origin.point, destination.point)
+    except RoutingError as exc:
+        raise UpstreamServiceError(str(exc))
+    return origin, destination, routes
+
+
 @extend_schema(
     summary='Fetch up to 3 truck routes with checkpoints scored by forecast weather at each ETA',
     request=TripPlanRequestSerializer,
@@ -67,17 +84,7 @@ def assess_risk(request):
 def plan_trip(request):
     params = TripPlanRequestSerializer(data=request.data)
     params.is_valid(raise_exception=True)
-
-    try:
-        origin = geocode(params.validated_data['origin'])
-        destination = geocode(params.validated_data['destination'])
-    except GeocodingError as exc:
-        raise ValidationError({'location': str(exc)})
-
-    try:
-        routes = get_route_options(origin.point, destination.point)
-    except RoutingError as exc:
-        raise UpstreamServiceError(str(exc))
+    origin, destination, routes = _trip_routes(params.validated_data)
 
     departure = params.validated_data.get('departure_time') or timezone.now()
     interval = params.validated_data['interval_miles']
@@ -95,3 +102,28 @@ def plan_trip(request):
         'destination': destination.to_dict(),
         **plan.to_dict(),
     })
+
+
+@extend_schema(
+    summary='Hourly weather risk and wind over the trip corridor, departure hour + 0..48 h',
+    request=HeatmapRequestSerializer,
+    responses=HeatmapResponseSerializer,
+    examples=[
+        OpenApiExample(
+            'Denver to Salt Lake City',
+            value={'origin': 'Denver, CO', 'destination': 'Salt Lake City, UT', 'load_lb': 42000},
+            request_only=True,
+        ),
+    ],
+)
+@api_view(['POST'])
+def weather_heatmap(request):
+    params = HeatmapRequestSerializer(data=request.data)
+    params.is_valid(raise_exception=True)
+    _, _, routes = _trip_routes(params.validated_data)
+
+    departure = params.validated_data.get('departure_time') or timezone.now()
+    try:
+        return Response(build_heatmap(routes, departure, params.validated_data['load_lb']))
+    except WeatherError as exc:
+        raise UpstreamServiceError(str(exc))

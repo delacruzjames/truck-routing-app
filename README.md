@@ -16,6 +16,7 @@ The driver enters an origin, a destination, a departure time and a load weight. 
 - [Checkpoints and ETAs](#checkpoints-and-etas)
 - [Weather at each checkpoint](#weather-at-each-checkpoint)
 - [Recommendation](#recommendation)
+- [Weather heatmap](#weather-heatmap)
 - [API](#api)
 - [Testing](#testing)
 - [Project structure](#project-structure)
@@ -168,6 +169,17 @@ Routes are ranked by these criteria in order. A later criterion only matters whe
 
 Miles are compared at 0.1-mile precision and the average at 0.01, so float noise can't decide a tie. The response includes the ranking, a sentence naming the criterion that decided it (for example "Route B has the fewest Severe miles (0 vs 12.5 on Route A)"), and a warning when even the recommended route has Severe or No Travel miles. The UI selects the recommended route first and lists the routes in ranked order.
 
+## Weather heatmap
+
+Implemented in [`backend/routing/heatmap.py`](backend/routing/heatmap.py) and [`frontend/src/components/HeatmapLayer.tsx`](frontend/src/components/HeatmapLayer.tsx).
+
+1. **Corridor grid.** Every route is sampled at a fixed spacing (trip length / 40, clamped to 8–30 miles). At each sample, points are added on the route and 1 and 2 spacings to each side, perpendicular to the direction of travel. All points snap to one regular grid, so overlapping routes share points and there are no duplicates. Denver to Salt Lake City gives about 220 points at 13-mile spacing.
+2. **Forecasts.** The points go through the same batched, grid-cell-cached Open-Meteo lookup as the checkpoints. Chunks of 50 locations are now fetched in parallel (4 at a time): about 3 s cold for 220 points.
+3. **Hours.** Hour 0 is the forecast hour containing the departure time, followed by 48 more. Each point gets the load-adjusted risk level and the sustained wind for every hour, sent as `risk[hour][point]` and `wind_mph[hour][point]` arrays (about 50–70 KB).
+4. **Loading.** The browser requests the heatmap after the plan arrives. Routes are cached by then, so the map is never blocked by the heatmap.
+5. **Drawing.** One `leaflet.heat` layer lives for the whole session in its own pane between the tiles and the route lines. The slider only replaces its point list (`setLatLngs`), so each hour redraws within one frame (about 17 ms). The blob radius follows the zoom so neighbouring grid points just meet. The layer's `maxZoom` is 0 because the values are absolute levels, not point densities, so they shouldn't fade when zoomed out.
+6. **Controls.** A slider (+0 to +48 h), play/pause, and a Risk / Wind / Off switch with a legend. The Risk layer leaves Low transparent, so only areas of concern light up. A truck marker shows where the selected route's truck is at the slider's hour, interpolated between checkpoint ETAs.
+
 ## API
 
 Full, interactive documentation is served at `/api/docs` (Swagger UI) and `/api/schema` (OpenAPI 3).
@@ -177,6 +189,7 @@ Full, interactive documentation is served at `/api/docs` (Swagger UI) and `/api/
 | GET | `/api/health` | Health check |
 | POST | `/api/risk/assess` | Classify weather risk for one checkpoint |
 | POST | `/api/routes/plan` | Geocode origin and destination, return up to 3 routes with checkpoints scored by forecast weather at each ETA |
+| POST | `/api/weather/heatmap` | Hourly load-adjusted risk and wind over the trip corridor, departure hour + 0–48 h |
 
 **Example: assess one checkpoint**
 
@@ -227,13 +240,14 @@ Returns the geocoded `origin` and `destination`, and `routes`: each with `id`, `
 make test
 ```
 
-126 backend tests, all offline (external APIs are replaced with fake responses), covering:
+134 backend tests, all offline (external APIs are replaced with fake responses), covering:
 
 - every threshold edge for wind, rain and snow, and each load rule at exactly 30,000 / 40,000 lb and one pound above
 - geometry: line simplification keeps corners, drops straight runs, stays within tolerance
 - geocoding: coordinate input, caching, unknown places, network failures
 - recommendation: each ranking criterion deciding on its own, No Travel ranked last, the travel-time tie-break, mile-weighted average risk, rounding noise, reason and warning text
 - routing: detour alternatives, duplicate removal, out-and-back and too-slow detours rejected, failed detours, provider errors, `[lon, lat]` conversion, caching, per-step timelines
+- heatmap: grid spacing, corridor band on both sides, shared grid points, departure-hour start, 48-hour span, load-adjusted risk, short forecasts
 - map coloring: splitting the route line at checkpoint boundaries, merging neighbours with the same risk level
 - checkpoints: placement for each interval, interpolated positions, constant-speed and step-based ETAs, segment miles summing to the route distance, merging a checkpoint next to the destination
 - weather: nearest-hour selection, units and request parameters, grid-cell sharing, chunked batches, caching, missing values, single vs. multiple location responses, outages
@@ -254,6 +268,7 @@ truck-routing-app/
 │       ├── checkpoints.py      checkpoints every N miles, ETAs, segment miles
 │       ├── geo.py              distance / bearing / midpoint helpers
 │       ├── planner.py          checkpoints + forecast at ETA + risk, per route
+│       ├── heatmap.py          corridor grid + 48 h of risk / wind per point
 │       ├── recommendation.py   route summaries and ranking
 │       ├── services/
 │       │   ├── geocoding.py    Nominatim client
@@ -266,8 +281,12 @@ truck-routing-app/
     └── src/
         ├── App.tsx             trip form and route cards
         ├── api.ts              API client and types
+        ├── useHeatmap.ts       heatmap fetch, slider and playback state
+        ├── trip.ts             truck position at a given time
         └── components/
             ├── RouteDetails.tsx risk-by-distance bar and checkpoint timeline
+            ├── HeatmapLayer.tsx leaflet.heat layer driven by the slider
+            ├── HeatmapControls.tsx slider, play, Risk / Wind / Off, legend
             └── RouteMap.tsx    Leaflet map
 ```
 
@@ -306,5 +325,5 @@ Settings are read from `backend/.env` (template: [`backend/.env.example`](backen
 - [x] Step 6 – Route recommendation (Severe miles, High miles, average risk, travel time)
 - [x] Step 7 – `POST /api/routes/plan` endpoint
 - [x] Step 8 – Full trip form, risk-colored routes, checkpoint popups, route summaries
-- [ ] Step 9 – Weather heatmap with a 0–48 hour forecast slider
+- [x] Step 9 – Weather heatmap with a 0–48 hour forecast slider
 - [ ] Step 10 – Deployment, final docs, walkthrough video

@@ -97,9 +97,119 @@
   color: #4b5563;
 }
 
-.map {
+.map-area {
+  position: relative;
   flex: 1;
+}
+
+.map {
   height: 100%;
+}
+
+.heatmap-controls {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  z-index: 1000;
+  transform: translateX(-50%);
+  width: min(560px, calc(100% - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.18);
+  font-size: 0.82rem;
+}
+
+.heatmap-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.heatmap-row strong {
+  flex: 1;
+}
+
+.heatmap-row input[type='range'] {
+  flex: 1;
+  accent-color: #1e3a5f;
+}
+
+.heatmap-time {
+  min-width: 8.5rem;
+  font-variant-numeric: tabular-nums;
+  color: #374151;
+}
+
+.heatmap-controls .play {
+  width: 2rem;
+  height: 2rem;
+  border: none;
+  border-radius: 50%;
+  background: #1e3a5f;
+  color: #fff;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.heatmap-controls .play:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.segmented {
+  display: inline-flex;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.segmented button {
+  padding: 0.2rem 0.6rem;
+  border: none;
+  background: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.segmented button + button {
+  border-left: 1px solid #d1d5db;
+}
+
+.segmented button.active {
+  background: #1e3a5f;
+  color: #fff;
+}
+
+.heatmap-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.8rem;
+  color: #4b5563;
+  font-size: 0.75rem;
+}
+
+.heatmap-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.heatmap-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.heatmap-status {
+  color: #6b7280;
+}
+
+.error-text {
+  color: #b91c1c;
 }
 
 .route-card strong {

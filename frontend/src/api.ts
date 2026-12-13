@@ -99,21 +99,43 @@ function errorMessage(body: unknown, status: number): string {
   return `Request failed (${status})`
 }
 
-export async function fetchTripPlan(trip: TripRequest): Promise<TripPlan> {
-  const res = await fetch('/api/routes/plan', {
+export interface Heatmap {
+  spacing_miles: number
+  /** Forecast hours; index 0 is the departure hour. */
+  hours: string[]
+  points: LatLon[]
+  /** risk[hour][point], 0 = Low ... 4 = No Travel, load-adjusted. */
+  risk: number[][]
+  wind_mph: number[][]
+}
+
+async function postJson<T>(url: string, payload: object, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      origin: trip.origin,
-      destination: trip.destination,
-      departure_time: trip.departureTime.toISOString(),
-      interval_miles: trip.intervalMiles,
-      load_lb: trip.loadLb,
-    }),
+    body: JSON.stringify(payload),
+    signal,
   })
   const body = await res.json().catch(() => null)
   if (!res.ok) throw new Error(errorMessage(body, res.status))
-  return body as TripPlan
+  return body as T
+}
+
+function tripPayload(trip: TripRequest) {
+  return {
+    origin: trip.origin,
+    destination: trip.destination,
+    departure_time: trip.departureTime.toISOString(),
+    load_lb: trip.loadLb,
+  }
+}
+
+export function fetchTripPlan(trip: TripRequest): Promise<TripPlan> {
+  return postJson('/api/routes/plan', { ...tripPayload(trip), interval_miles: trip.intervalMiles })
+}
+
+export function fetchHeatmap(trip: TripRequest, signal?: AbortSignal): Promise<Heatmap> {
+  return postJson('/api/weather/heatmap', tripPayload(trip), signal)
 }
 
 export function formatDuration(seconds: number): string {
