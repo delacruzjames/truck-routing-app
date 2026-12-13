@@ -1,0 +1,142 @@
+"""Fetch up to three truck route options from OpenRouteService.
+
+ORS only returns native alternative routes for short trips (roughly under
+100 km), which rules out most truck journeys. For longer trips we build
+alternatives ourselves: route through a via-point pushed sideways from the
+middle of the trip, once to the left and once to the right. Detours that end
+up nearly identical to an existing route are discarded.
+"""
+
+import hashlib
+import json
+from dataclasses import dataclass
+
+import requests
+from django.conf import settings
+from django.core.cache import cache
+
+from ..geo import bearing_degrees, destination_point, haversine_miles, midpoint
+
+ORS_URL = 'https://api.heigit.org/openrouteservice/v2/directions/driving-hgv/geojson'
+METERS_PER_MILE = 1609.344
+TARGET_ROUTES = 3
+NATIVE_ALTERNATIVES_MAX_MILES = 55
+# Sideways offsets for via-points, as a fraction of the straight-line trip distance.
+DETOUR_OFFSETS = (0.15, -0.15, 0.3, -0.3)
+DETOUR_MIN_MILES = 8
+DETOUR_MAX_MILES = 80
+DUPLICATE_DISTANCE_RATIO = 0.015
+CACHE_SECONDS = 60 * 60
+
+
+class RoutingError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Route:
+    geometry: list  # [[lat, lon], ...]
+    distance_miles: float
+    duration_s: float
+
+    def to_dict(self):
+        return {
+            'distance_miles': round(self.distance_miles, 1),
+            'duration_s': round(self.duration_s),
+            'geometry': self.geometry,
+        }
+
+
+def _request(points, **options):
+    if not settings.ORS_API_KEY:
+        raise RoutingError('ORS_API_KEY is not configured')
+
+    body = {
+        'coordinates': [[lon, lat] for lat, lon in points],
+        'instructions': False,
+        # -1 lets ORS snap each point to the nearest road, however far away.
+        'radiuses': [-1] * len(points),
+        **options,
+    }
+    try:
+        response = requests.post(
+            ORS_URL,
+            json=body,
+            headers={'Authorization': settings.ORS_API_KEY},
+            timeout=20,
+        )
+    except requests.RequestException as exc:
+        raise RoutingError(f'Routing service unavailable: {exc}') from exc
+
+    if response.status_code != 200:
+        try:
+            message = response.json()['error']['message']
+        except (ValueError, KeyError, TypeError):
+            message = response.text[:200]
+        raise RoutingError(f'Routing failed ({response.status_code}): {message}')
+
+    return [_parse_feature(f) for f in response.json().get('features', [])]
+
+
+def _parse_feature(feature):
+    summary = feature['properties'].get('summary', {})
+    return Route(
+        geometry=[[lat, lon] for lon, lat in feature['geometry']['coordinates']],
+        distance_miles=summary.get('distance', 0) / METERS_PER_MILE,
+        duration_s=summary.get('duration', 0),
+    )
+
+
+def _is_duplicate(route, existing):
+    return any(
+        abs(route.distance_miles - other.distance_miles) <= DUPLICATE_DISTANCE_RATIO * other.distance_miles
+        for other in existing
+    )
+
+
+def _detour_via_points(origin, destination):
+    trip_miles = haversine_miles(origin, destination)
+    center = midpoint(origin, destination)
+    heading = bearing_degrees(origin, destination)
+    for fraction in DETOUR_OFFSETS:
+        offset = min(max(abs(fraction) * trip_miles, DETOUR_MIN_MILES), DETOUR_MAX_MILES)
+        side = 90 if fraction > 0 else -90
+        yield destination_point(center, heading + side, offset)
+
+
+def get_route_options(origin, destination, count=TARGET_ROUTES):
+    """Return up to `count` distinct routes between two (lat, lon) points, fastest first."""
+    cache_key = 'routes:' + hashlib.sha1(json.dumps([origin, destination, count]).encode()).hexdigest()
+    cached = cache.get(cache_key)
+    if cached:
+        return cached
+
+    routes = []
+
+    def add_unique(candidates):
+        for candidate in candidates:
+            if not _is_duplicate(candidate, routes):
+                routes.append(candidate)
+
+    if haversine_miles(origin, destination) <= NATIVE_ALTERNATIVES_MAX_MILES:
+        add_unique(_request(
+            [origin, destination],
+            alternative_routes={'target_count': count, 'weight_factor': 1.6, 'share_factor': 0.6},
+        ))
+    else:
+        add_unique(_request([origin, destination]))
+
+    if not routes:
+        raise RoutingError('No route found between these locations')
+
+    for via in _detour_via_points(origin, destination):
+        if len(routes) >= count:
+            break
+        try:
+            add_unique(_request([origin, via, destination]))
+        except RoutingError:
+            continue  # e.g. the via-point landed in a lake or across a border
+
+    routes = sorted(routes[:count], key=lambda r: r.duration_s)
+    cache.set(cache_key, routes, CACHE_SECONDS)
+    return routes

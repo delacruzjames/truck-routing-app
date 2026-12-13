@@ -1,0 +1,241 @@
+# Weather-Aware Truck Routing
+
+A React + Django web app that helps a truck driver choose the safest route based on forecast weather, load weight and travel time.
+
+The driver enters an origin, a destination, a departure time and a load weight. The backend fetches three truck route options, samples the forecast along each route at the time the truck is expected to be there, scores the risk with the assessment's rules, and recommends a route. The frontend shows the routes, checkpoints and a weather heatmap on a map.
+
+> **Status:** work in progress. Done: project setup, Docker, API docs, risk engine, geocoding and route options, route preview map. Next: checkpoints and ETAs, weather sampling, recommendation, full map UI, heatmap. See [Roadmap](#roadmap).
+
+## Contents
+
+- [Quick start](#quick-start)
+- [Tech stack](#tech-stack)
+- [Architecture](#architecture)
+- [Risk rules](#risk-rules)
+- [Route options](#route-options)
+- [API](#api)
+- [Testing](#testing)
+- [Project structure](#project-structure)
+- [Configuration](#configuration)
+- [Design decisions and limitations](#design-decisions-and-limitations)
+- [Roadmap](#roadmap)
+
+## Quick start
+
+**Requirements:** Docker with Docker Compose, and a free [OpenRouteService API key](https://openrouteservice.org/dev/#/signup).
+
+```bash
+git clone https://github.com/delacruzjames/truck-routing-app.git
+cd truck-routing-app
+cp backend/.env.example backend/.env    # then set ORS_API_KEY in backend/.env
+make up
+```
+
+| URL | What |
+|---|---|
+| http://localhost:5173 | The app |
+| http://localhost:8001/api/docs | Swagger UI (try every endpoint in the browser) |
+| http://localhost:8001/api/health | Health check |
+
+The backend is published on host port **8001** by default. Change it with `make up BACKEND_PORT=9000`.
+
+### Make commands
+
+| Command | What it does |
+|---|---|
+| `make up` | Build and start the backend and frontend containers |
+| `make down` | Stop and remove the containers |
+| `make restart` | Recreate the containers (needed after editing `backend/.env`) |
+| `make logs` | Follow logs from both services |
+| `make test` | Run the backend test suite inside the container |
+| `make shell` | Open a shell in the backend container |
+| `make local` | Run both servers on your machine without Docker (Python 3.12, Node 20) |
+
+## Tech stack
+
+| Layer | Choice |
+|---|---|
+| Backend | Python 3.12, Django 6, Django REST Framework, drf-spectacular (OpenAPI docs) |
+| Frontend | React 19, TypeScript, Vite, Leaflet + react-leaflet |
+| Routing | [OpenRouteService](https://openrouteservice.org/) `driving-hgv` (heavy goods vehicle) profile |
+| Geocoding | [Nominatim](https://nominatim.org/) (OpenStreetMap) |
+| Weather | [Open-Meteo](https://open-meteo.com/) hourly forecast (from Step 5) |
+| Tests | pytest + pytest-django |
+| Dev environment | Docker Compose, Makefile |
+
+## Architecture
+
+The browser only talks to the Django API. Django calls the third-party services, applies the business rules and returns JSON the map can draw directly.
+
+```
+Browser (React + Leaflet)
+      |
+      |  /api/...
+      v
+Django REST API
+      |-- geocode origin/destination ........ Nominatim
+      |-- fetch 3 truck routes .............. OpenRouteService
+      |-- checkpoints + ETAs every N miles .. (Step 4)
+      |-- forecast at each ETA .............. Open-Meteo (Step 5)
+      |-- score risk ........................ routing/risk.py
+      `-- rank and recommend ................ (Step 6)
+```
+
+- **Business rules live in Python** so they can be unit tested without a browser.
+- **API keys stay on the server.** The browser never sees the OpenRouteService key.
+- **Responses are cached** (in-memory) so repeated plans don't call the APIs again: geocodes for 24 hours, routes for 1 hour.
+
+## Risk rules
+
+Implemented in [`backend/routing/risk.py`](backend/routing/risk.py).
+
+| Condition | Low | Moderate | High | Severe | No Travel |
+|---|---|---|---|---|---|
+| Wind | < 25 mph | 25–34 | 35–44 | 45–54 | ≥ 55 mph |
+| Rain | < 0.10 in/hr | 0.10–0.25 | 0.25–0.50 | 0.50–1.00 | > 1.00 |
+| Snow | < 0.5 in/hr | 0.5–1.0 | 1.0–2.0 | 2.0–3.0 | > 3.0 |
+
+**Load rules** (raise wind risk for heavy trucks, never lower it):
+
+- ≥ 55 mph: No Travel for any load
+- 45–54 mph and load > 30,000 lb: No Travel
+- 35–44 mph and load > 40,000 lb: Severe
+
+**How a checkpoint is scored:**
+
+1. Levels are ordered integers: Low = 0, Moderate = 1, High = 2, Severe = 3, No Travel = 4.
+2. Wind, rain and snow are classified separately; wind is then adjusted for load.
+3. The checkpoint's level is the **worst** of the three. One dangerous condition is enough to make a stretch of road dangerous.
+4. Each result includes readable reasons, e.g. `Load 45,000 lb raises wind risk from High to Severe`.
+
+**Boundary interpretation:** where two ranges share an endpoint (rain 0.10–0.25 and 0.25–0.50), the endpoint belongs to the higher level. The exception is the top band, which the table defines as strictly greater (`> 1.00` rain, `> 3.0` snow), so exactly 1.00 in/hr rain is Severe, not No Travel.
+
+## Route options
+
+Implemented in [`backend/routing/services/routing.py`](backend/routing/services/routing.py).
+
+OpenRouteService only returns native alternative routes for short trips (about 100 km), and most truck trips are longer. The app therefore builds alternatives itself:
+
+1. Request the main route. For trips under about 55 miles, also ask ORS for native alternatives.
+2. Take the trip's midpoint and push it sideways (perpendicular to the direction of travel) by 15% of the trip distance, clamped to 8–80 miles; then 30% if more routes are needed.
+3. Route origin → via-point → destination, alternating left and right.
+4. Drop any route within 1.5% of an existing route's distance (a duplicate), and skip via-points that can't be routed (lakes, borders).
+5. Return up to three routes, fastest first, labeled A, B, C.
+
+Example, Denver, CO to Salt Lake City, UT: A 491 mi / 10.2 h, B 562 mi / 12.5 h (north through Wyoming on I-80), C 632 mi / 17.2 h.
+
+## API
+
+Full, interactive documentation is served at `/api/docs` (Swagger UI) and `/api/schema` (OpenAPI 3).
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/health` | Health check |
+| POST | `/api/risk/assess` | Classify weather risk for one checkpoint |
+| POST | `/api/routes/options` | Geocode origin and destination, return up to 3 routes |
+
+**Example: assess one checkpoint**
+
+```bash
+curl -X POST http://localhost:8001/api/risk/assess \
+  -H 'Content-Type: application/json' \
+  -d '{"wind_mph": 40, "rain_in_hr": 0.05, "snow_in_hr": 0, "load_lb": 45000}'
+```
+
+```json
+{
+  "level": "Severe",
+  "score": 3,
+  "wind": "Severe",
+  "rain": "Low",
+  "snow": "Low",
+  "reasons": ["Wind 40 mph: Severe", "Load 45,000 lb raises wind risk from High to Severe"]
+}
+```
+
+**Example: route options**
+
+```bash
+curl -X POST http://localhost:8001/api/routes/options \
+  -H 'Content-Type: application/json' \
+  -d '{"origin": "Denver, CO", "destination": "Salt Lake City, UT"}'
+```
+
+Returns the geocoded `origin` and `destination`, and `routes`: each with `id`, `distance_miles`, `duration_s` and `geometry` as `[[lat, lon], ...]`.
+
+**Errors:** invalid input or an unknown place returns `400` with the field and message. A failure in an upstream service (routing quota, outage) returns `502` with the provider's reason.
+
+## Testing
+
+```bash
+make test
+```
+
+66 backend tests, all offline (external APIs are replaced with fake responses), covering:
+
+- every threshold edge for wind, rain and snow, and each load rule at exactly 30,000 / 40,000 lb and one pound above
+- geocoding: coordinate input, caching, unknown places, network failures
+- routing: detour alternatives, duplicate removal, failed detours, provider errors, `[lon, lat]` conversion, caching
+- API endpoints: response shapes, validation (`400`) and upstream failures (`502`)
+
+The OpenAPI schema is validated with `python manage.py spectacular --validate --fail-on-warn`.
+
+## Project structure
+
+```
+truck-routing-app/
+├── Makefile                    one-command workflows
+├── docker-compose.yml          backend + frontend services
+├── backend/
+│   ├── config/                 Django settings and root URLs
+│   └── routing/
+│       ├── risk.py             risk classification and load rules
+│       ├── geo.py              distance / bearing / midpoint helpers
+│       ├── services/
+│       │   ├── geocoding.py    Nominatim client
+│       │   └── routing.py      OpenRouteService client + alternatives
+│       ├── serializers.py      request validation and response shapes
+│       ├── views.py, urls.py   API endpoints
+│       └── tests/              pytest suite
+└── frontend/
+    └── src/
+        ├── App.tsx             trip form and route cards
+        ├── api.ts              API client and types
+        └── components/
+            └── RouteMap.tsx    Leaflet map
+```
+
+## Configuration
+
+Settings are read from `backend/.env` (template: [`backend/.env.example`](backend/.env.example)). The file is git-ignored.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `ORS_API_KEY` | (empty) | OpenRouteService key; required for routing |
+| `DJANGO_SECRET_KEY` | dev-only value | Set a real value in production |
+| `DJANGO_DEBUG` | `true` | Set `false` in production |
+| `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Comma-separated host names |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` | Frontend origin(s) allowed to call the API |
+
+## Design decisions and limitations
+
+- **Sustained wind, not gusts.** The assessment says "wind", so the rules use sustained wind speed. Gusts would be a more conservative option.
+- **No database.** Every plan is computed from live data, so nothing is stored. Django's admin, auth and session apps are removed.
+- **In-memory cache.** Fine for a single server process. Several processes would need a shared cache such as Redis.
+- **Truck restrictions.** Routes use the heavy goods vehicle profile but don't yet pass vehicle weight or dimensions, so weight-limited bridges aren't avoided.
+- **Detour quality.** A sideways via-point can land near a dead-end road, producing a route that goes out and back. Planned fix: discard detours that are much slower than the fastest route.
+- **OpenRouteService endpoint.** The legacy host `api.openrouteservice.org` was retired on 2026-11-24; the app uses `api.heigit.org/openrouteservice`.
+- **Development setup only.** Docker runs Django's dev server and Vite's dev server. Production hosting is part of Step 10.
+
+## Roadmap
+
+- [x] Step 1 – Project setup (Django REST + React/Vite), Docker, Makefile, Swagger docs
+- [x] Step 2 – Risk engine with load rules
+- [x] Step 3 – Geocoding and three route options, route preview map
+- [ ] Step 4 – Checkpoints every 10 / 25 / 50 miles with ETAs
+- [ ] Step 5 – Hourly forecast at each checkpoint's ETA (Open-Meteo)
+- [ ] Step 6 – Route recommendation (Severe miles, High miles, average risk, travel time)
+- [ ] Step 7 – `POST /api/routes/plan` endpoint
+- [ ] Step 8 – Full trip form, risk-colored routes, checkpoint popups, route summaries
+- [ ] Step 9 – Weather heatmap with a 0–48 hour forecast slider
+- [ ] Step 10 – Deployment, final docs, walkthrough video
