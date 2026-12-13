@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'rest_framework',
     'corsheaders',
+    'drf_spectacular',
     'routing',
 ]
 
@@ -121,6 +122,13 @@ REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [],
     'DEFAULT_PERMISSION_CLASSES': [],
     'UNAUTHENTICATED_USER': None,
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+}
+
+SPECTACULAR_SETTINGS = {
+    'TITLE': 'Weather-Aware Truck Routing API',
+    'DESCRIPTION': 'Plans truck routes scored by forecast weather risk and load weight.',
+    'VERSION': '1.0.0',
 }
 
 # Forecasts and routes are cached so repeated plans and slider moves don't refetch.
