@@ -5,7 +5,7 @@ from rest_framework.decorators import api_view
 from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.response import Response
 
-from .checkpoints import build_checkpoints
+from .planner import plan_routes
 from .risk import assess_checkpoint
 from .serializers import (
     RiskAssessRequestSerializer,
@@ -15,8 +15,7 @@ from .serializers import (
 )
 from .services.geocoding import GeocodingError, geocode
 from .services.routing import RoutingError, get_route_options
-
-ROUTE_IDS = 'ABC'
+from .services.weather import WeatherError
 
 
 class UpstreamServiceError(APIException):
@@ -53,13 +52,13 @@ def assess_risk(request):
 
 
 @extend_schema(
-    summary='Fetch up to 3 truck routes with weather checkpoints and ETAs',
+    summary='Fetch up to 3 truck routes with checkpoints scored by forecast weather at each ETA',
     request=RouteOptionsRequestSerializer,
     responses=RouteOptionsResponseSerializer,
     examples=[
         OpenApiExample(
             'Denver to Salt Lake City',
-            value={'origin': 'Denver, CO', 'destination': 'Salt Lake City, UT', 'interval_miles': 50},
+            value={'origin': 'Denver, CO', 'destination': 'Salt Lake City, UT', 'interval_miles': 50, 'load_lb': 42000},
             request_only=True,
         ),
     ],
@@ -82,17 +81,17 @@ def route_options(request):
 
     departure = params.validated_data.get('departure_time') or timezone.now()
     interval = params.validated_data['interval_miles']
+    load_lb = params.validated_data['load_lb']
+    try:
+        planned = plan_routes(routes, departure, interval, load_lb)
+    except WeatherError as exc:
+        raise UpstreamServiceError(str(exc))
+
     return Response({
         'departure_time': departure.isoformat(),
         'interval_miles': interval,
+        'load_lb': load_lb,
         'origin': origin.to_dict(),
         'destination': destination.to_dict(),
-        'routes': [
-            {
-                'id': ROUTE_IDS[i],
-                **route.to_dict(),
-                'checkpoints': [c.to_dict() for c in build_checkpoints(route, departure, interval)],
-            }
-            for i, route in enumerate(routes)
-        ],
+        'routes': [route.to_dict() for route in planned],
     })

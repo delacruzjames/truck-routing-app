@@ -4,7 +4,7 @@ A React + Django web app that helps a truck driver choose the safest route based
 
 The driver enters an origin, a destination, a departure time and a load weight. The backend fetches three truck route options, samples the forecast along each route at the time the truck is expected to be there, scores the risk with the assessment's rules, and recommends a route. The frontend shows the routes, checkpoints and a weather heatmap on a map.
 
-> **Status:** work in progress. Done: project setup, Docker, API docs, risk engine, geocoding and route options, checkpoints with ETAs, route preview map. Next: weather sampling, recommendation, full map UI, heatmap. See [Roadmap](#roadmap).
+> **Status:** work in progress. Done: project setup, Docker, API docs, risk engine, geocoding and route options, checkpoints with ETAs, forecast weather and risk at each checkpoint, route preview map. Next: recommendation, full map UI, heatmap. See [Roadmap](#roadmap).
 
 ## Contents
 
@@ -14,6 +14,7 @@ The driver enters an origin, a destination, a departure time and a load weight. 
 - [Risk rules](#risk-rules)
 - [Route options](#route-options)
 - [Checkpoints and ETAs](#checkpoints-and-etas)
+- [Weather at each checkpoint](#weather-at-each-checkpoint)
 - [API](#api)
 - [Testing](#testing)
 - [Project structure](#project-structure)
@@ -77,14 +78,14 @@ Django REST API
       |-- geocode origin/destination ........ Nominatim
       |-- fetch 3 truck routes .............. OpenRouteService
       |-- checkpoints + ETAs every N miles .. routing/checkpoints.py
-      |-- forecast at each ETA .............. Open-Meteo (Step 5)
-      |-- score risk ........................ routing/risk.py
+      |-- forecast at each ETA .............. Open-Meteo (services/weather.py)
+      |-- score risk ........................ routing/risk.py (combined in routing/planner.py)
       `-- rank and recommend ................ (Step 6)
 ```
 
 - **Business rules live in Python** so they can be unit tested without a browser.
 - **API keys stay on the server.** The browser never sees the OpenRouteService key.
-- **Responses are cached** (in-memory) so repeated plans don't call the APIs again: geocodes for 24 hours, routes for 1 hour.
+- **Responses are cached** (in-memory) so repeated plans don't call the APIs again: geocodes for 24 hours, routes for 1 hour, forecasts for 30 minutes.
 
 ## Risk rules
 
@@ -137,6 +138,18 @@ Weather is sampled at checkpoints every **10, 25 or 50 miles** (chosen by the us
 
 Example, Denver to Salt Lake City, 50-mile interval: route A gets 11 checkpoints, with segment miles summing to exactly 490.9. Around the mountain stretch near mile 150 the step-based ETA runs about 7 minutes behind a constant-speed estimate.
 
+## Weather at each checkpoint
+
+Implemented in [`backend/routing/services/weather.py`](backend/routing/services/weather.py) and [`backend/routing/planner.py`](backend/routing/planner.py).
+
+1. **One batched lookup.** Checkpoints from all three routes are collected and sent to Open-Meteo together (up to 50 locations per request), instead of one request per checkpoint.
+2. **Grid cells.** Each point is snapped to a 0.05° grid (about 3–4 miles). Nearby checkpoints, including those where routes overlap, share one forecast. Forecast models are only a few kilometres in resolution, so this loses no real detail, and it makes the 30-minute cache effective.
+3. **Forecast hour at the ETA.** Each location returns 8 days of hourly data. A checkpoint uses the hour **nearest its ETA**: arriving at 17:29 uses the 17:00 forecast, arriving at 18:35 uses 19:00.
+4. **Units match the risk table.** Requests ask for wind in mph and precipitation in inches. Open-Meteo's hourly `rain` and `snowfall` are totals over the preceding hour, which equals the in/hr rate the table uses. Missing values (`null`) are treated as 0.
+5. **Risk.** Each sample is scored by `risk.py` with the trip's load weight. Wind gusts are returned for context, but the rules use sustained wind as the assessment specifies.
+
+Example, Denver to Salt Lake City: the first request takes about 8 seconds (mostly routing); repeating it takes about 0.04 seconds from cache.
+
 ## API
 
 Full, interactive documentation is served at `/api/docs` (Swagger UI) and `/api/schema` (OpenAPI 3).
@@ -145,7 +158,7 @@ Full, interactive documentation is served at `/api/docs` (Swagger UI) and `/api/
 |---|---|---|
 | GET | `/api/health` | Health check |
 | POST | `/api/risk/assess` | Classify weather risk for one checkpoint |
-| POST | `/api/routes/options` | Geocode origin and destination, return up to 3 routes with checkpoints and ETAs |
+| POST | `/api/routes/options` | Geocode origin and destination, return up to 3 routes with checkpoints scored by forecast weather at each ETA |
 
 **Example: assess one checkpoint**
 
@@ -172,18 +185,19 @@ curl -X POST http://localhost:8001/api/risk/assess \
 curl -X POST http://localhost:8001/api/routes/options \
   -H 'Content-Type: application/json' \
   -d '{"origin": "Denver, CO", "destination": "Salt Lake City, UT",
-       "departure_time": "2026-12-14T08:00:00-07:00", "interval_miles": 50}'
+       "departure_time": "2026-12-14T08:00:00-07:00", "interval_miles": 50, "load_lb": 42000}'
 ```
 
 | Field | Required | Notes |
 |---|---|---|
 | `origin`, `destination` | yes | Address, city, or `"lat, lon"` |
+| `load_lb` | yes | Load weight in pounds, 0–200,000 |
 | `departure_time` | no | ISO 8601 with timezone. Defaults to now. Must be no more than 1 hour in the past and within 7 days |
 | `interval_miles` | no | `10`, `25` (default) or `50` |
 
-Returns the geocoded `origin` and `destination`, and `routes`: each with `id`, `distance_miles`, `duration_s`, `geometry` as `[[lat, lon], ...]`, and `checkpoints`, each with `mile`, `lat`, `lon`, `eta`, `elapsed_s` and `segment_miles`.
+Returns the geocoded `origin` and `destination`, and `routes`: each with `id`, `distance_miles`, `duration_s`, `geometry` as `[[lat, lon], ...]`, and `checkpoints`, each with `mile`, `lat`, `lon`, `eta`, `elapsed_s`, `segment_miles`, `weather` (forecast hour used, wind, gusts, rain, snow) and `risk` (overall level, per-factor levels and reasons).
 
-**Errors:** invalid input or an unknown place returns `400` with the field and message. A failure in an upstream service (routing quota, outage) returns `502` with the provider's reason.
+**Errors:** invalid input or an unknown place returns `400` with the field and message. A failure in an upstream service (routing quota, weather outage) returns `502` with the provider's reason.
 
 ## Testing
 
@@ -191,13 +205,14 @@ Returns the geocoded `origin` and `destination`, and `routes`: each with `id`, `
 make test
 ```
 
-84 backend tests, all offline (external APIs are replaced with fake responses), covering:
+103 backend tests, all offline (external APIs are replaced with fake responses), covering:
 
 - every threshold edge for wind, rain and snow, and each load rule at exactly 30,000 / 40,000 lb and one pound above
 - geocoding: coordinate input, caching, unknown places, network failures
 - routing: detour alternatives, duplicate removal, failed detours, provider errors, `[lon, lat]` conversion, caching, per-step timelines
 - checkpoints: placement for each interval, interpolated positions, constant-speed and step-based ETAs, segment miles summing to the route distance, merging a checkpoint next to the destination
-- API endpoints: response shapes, departure and interval validation (`400`) and upstream failures (`502`)
+- weather: nearest-hour selection, units and request parameters, grid-cell sharing, chunked batches, caching, missing values, single vs. multiple location responses, outages
+- API endpoints: response shapes, weather and load-adjusted risk per checkpoint, one batched forecast lookup per plan, departure / interval / load validation (`400`) and upstream failures (`502`)
 
 The OpenAPI schema is validated with `python manage.py spectacular --validate --fail-on-warn`.
 
@@ -213,9 +228,11 @@ truck-routing-app/
 │       ├── risk.py             risk classification and load rules
 │       ├── checkpoints.py      checkpoints every N miles, ETAs, segment miles
 │       ├── geo.py              distance / bearing / midpoint helpers
+│       ├── planner.py          checkpoints + forecast at ETA + risk, per route
 │       ├── services/
 │       │   ├── geocoding.py    Nominatim client
-│       │   └── routing.py      OpenRouteService client + alternatives
+│       │   ├── routing.py      OpenRouteService client + alternatives
+│       │   └── weather.py      Open-Meteo client, grid cells, batching
 │       ├── serializers.py      request validation and response shapes
 │       ├── views.py, urls.py   API endpoints
 │       └── tests/              pytest suite
@@ -246,6 +263,7 @@ Settings are read from `backend/.env` (template: [`backend/.env.example`](backen
 - **In-memory cache.** Fine for a single server process. Several processes would need a shared cache such as Redis.
 - **Truck restrictions.** Routes use the heavy goods vehicle profile but don't yet pass vehicle weight or dimensions, so weight-limited bridges aren't avoided.
 - **Detour quality.** A sideways via-point can land near a dead-end road, producing a route that goes out and back. Planned fix: discard detours that are much slower than the fastest route.
+- **Nearest forecast hour.** A checkpoint uses the forecast hour closest to its ETA rather than interpolating between hours. Hourly forecasts are themselves estimates, so interpolation would add little.
 - **No driver rest breaks.** ETAs assume continuous driving at the provider's estimated speeds. Hours-of-service rules (for example a 30-minute break after 8 hours and a 10-hour rest after 11 hours of driving) would push later checkpoints into later forecast hours.
 - **ETA display timezone.** ETAs are sent in UTC and shown in the browser's timezone, not the local timezone at each checkpoint.
 - **OpenRouteService endpoint.** The legacy host `api.openrouteservice.org` was retired on 2026-11-24; the app uses `api.heigit.org/openrouteservice`.
@@ -257,7 +275,7 @@ Settings are read from `backend/.env` (template: [`backend/.env.example`](backen
 - [x] Step 2 – Risk engine with load rules
 - [x] Step 3 – Geocoding and three route options, route preview map
 - [x] Step 4 – Checkpoints every 10 / 25 / 50 miles with ETAs
-- [ ] Step 5 – Hourly forecast at each checkpoint's ETA (Open-Meteo)
+- [x] Step 5 – Hourly forecast at each checkpoint's ETA (Open-Meteo)
 - [ ] Step 6 – Route recommendation (Severe miles, High miles, average risk, travel time)
 - [ ] Step 7 – `POST /api/routes/plan` endpoint
 - [ ] Step 8 – Full trip form, risk-colored routes, checkpoint popups, route summaries

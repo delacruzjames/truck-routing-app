@@ -3,7 +3,7 @@ import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMap } from
 import { latLngBounds } from 'leaflet'
 import type { RouteOption, RouteOptionsResponse } from '../api'
 import { formatDuration, formatEta } from '../api'
-import { ROUTE_COLORS } from '../constants'
+import { RISK_COLORS, ROUTE_COLORS } from '../constants'
 
 const US_CENTER: [number, number] = [39.5, -98.35]
 
@@ -19,17 +19,31 @@ function FitToRoutes({ plan }: { plan: RouteOptionsResponse }) {
 function CheckpointMarkers({ route }: { route: RouteOption }) {
   return (
     <>
-      {route.checkpoints.map((checkpoint) => (
+      {route.checkpoints.map(({ index, lat, lon, mile, eta, elapsed_s, weather, risk }) => (
         <CircleMarker
-          key={checkpoint.index}
-          center={[checkpoint.lat, checkpoint.lon]}
-          radius={5}
-          pathOptions={{ color: '#fff', weight: 2, fillColor: ROUTE_COLORS[route.id], fillOpacity: 1 }}
+          key={index}
+          center={[lat, lon]}
+          radius={risk.score >= 2 ? 8 : 6}
+          pathOptions={{ color: '#fff', weight: 2, fillColor: RISK_COLORS[risk.level], fillOpacity: 1 }}
         >
           <Tooltip>
-            <strong>Mile {checkpoint.mile}</strong>
-            <br />
-            ETA {formatEta(checkpoint.eta)} (+{formatDuration(checkpoint.elapsed_s)})
+            <div className="checkpoint-tooltip">
+              <strong>
+                Mile {mile} &middot; <span style={{ color: RISK_COLORS[risk.level] }}>{risk.level}</span>
+              </strong>
+              <div>
+                ETA {formatEta(eta)} (+{formatDuration(elapsed_s)})
+              </div>
+              <div>
+                Wind {weather.wind_mph} mph (gusts {weather.gust_mph}) &middot; Rain {weather.rain_in_hr} in/hr &middot; Snow{' '}
+                {weather.snow_in_hr} in/hr
+              </div>
+              {risk.reasons.map((reason) => (
+                <div key={reason} className="reason">
+                  {reason}
+                </div>
+              ))}
+            </div>
           </Tooltip>
         </CircleMarker>
       ))}

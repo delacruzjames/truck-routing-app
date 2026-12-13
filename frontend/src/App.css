@@ -101,3 +101,56 @@
   flex: 1;
   height: 100%;
 }
+
+.route-card strong {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.risk-badge {
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.75rem;
+  margin-top: 1.25rem;
+  font-size: 0.78rem;
+  color: #4b5563;
+}
+
+.legend > span:first-child {
+  width: 100%;
+  font-weight: 600;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.legend-item i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.checkpoint-tooltip {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  max-width: 280px;
+  white-space: normal;
+}
+
+.checkpoint-tooltip .reason {
+  color: #b91c1c;
+}

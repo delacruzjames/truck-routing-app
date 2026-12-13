@@ -7,13 +7,27 @@ from .checkpoints import INTERVAL_CHOICES
 
 MAX_DEPARTURE_PAST = timedelta(hours=1)
 MAX_DEPARTURE_AHEAD = timedelta(days=7)
+MAX_LOAD_LB = 200_000
+
+
+def load_field():
+    return serializers.FloatField(min_value=0, max_value=MAX_LOAD_LB, help_text='Load weight (lb)')
 
 
 class RiskAssessRequestSerializer(serializers.Serializer):
     wind_mph = serializers.FloatField(min_value=0, help_text='Sustained wind speed (mph)')
     rain_in_hr = serializers.FloatField(min_value=0, help_text='Rain rate (inches per hour)')
     snow_in_hr = serializers.FloatField(min_value=0, help_text='Snowfall rate (inches per hour)')
-    load_lb = serializers.FloatField(min_value=0, max_value=200_000, help_text='Load weight (lb)')
+    load_lb = load_field()
+
+
+class RiskAssessResponseSerializer(serializers.Serializer):
+    level = serializers.CharField()
+    score = serializers.IntegerField(help_text='0 = Low, 1 = Moderate, 2 = High, 3 = Severe, 4 = No Travel')
+    wind = serializers.CharField()
+    rain = serializers.CharField()
+    snow = serializers.CharField()
+    reasons = serializers.ListField(child=serializers.CharField())
 
 
 class RouteOptionsRequestSerializer(serializers.Serializer):
@@ -25,6 +39,7 @@ class RouteOptionsRequestSerializer(serializers.Serializer):
     interval_miles = serializers.ChoiceField(
         choices=INTERVAL_CHOICES, default=25, help_text='Distance between weather checkpoints'
     )
+    load_lb = load_field()
 
     def validate_departure_time(self, value):
         now = timezone.now()
@@ -35,6 +50,14 @@ class RouteOptionsRequestSerializer(serializers.Serializer):
         return value
 
 
+class WeatherSampleSerializer(serializers.Serializer):
+    time = serializers.DateTimeField(help_text='Forecast hour used (nearest to the ETA)')
+    wind_mph = serializers.FloatField()
+    gust_mph = serializers.FloatField(help_text='Shown for context; risk uses sustained wind')
+    rain_in_hr = serializers.FloatField()
+    snow_in_hr = serializers.FloatField()
+
+
 class CheckpointSerializer(serializers.Serializer):
     index = serializers.IntegerField()
     mile = serializers.FloatField(help_text='Distance from origin along the route')
@@ -43,6 +66,8 @@ class CheckpointSerializer(serializers.Serializer):
     eta = serializers.DateTimeField(help_text='Estimated arrival time at this checkpoint')
     elapsed_s = serializers.IntegerField(help_text='Seconds after departure')
     segment_miles = serializers.FloatField(help_text='Miles of road this checkpoint represents')
+    weather = WeatherSampleSerializer()
+    risk = RiskAssessResponseSerializer()
 
 
 class PlaceSerializer(serializers.Serializer):
@@ -65,15 +90,7 @@ class RouteSerializer(serializers.Serializer):
 class RouteOptionsResponseSerializer(serializers.Serializer):
     departure_time = serializers.DateTimeField()
     interval_miles = serializers.IntegerField()
+    load_lb = serializers.FloatField()
     origin = PlaceSerializer()
     destination = PlaceSerializer()
     routes = RouteSerializer(many=True)
-
-
-class RiskAssessResponseSerializer(serializers.Serializer):
-    level = serializers.CharField()
-    score = serializers.IntegerField(help_text='0 = Low, 1 = Moderate, 2 = High, 3 = Severe, 4 = No Travel')
-    wind = serializers.CharField()
-    rain = serializers.CharField()
-    snow = serializers.CharField()
-    reasons = serializers.ListField(child=serializers.CharField())
