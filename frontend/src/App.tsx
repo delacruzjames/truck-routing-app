@@ -37,7 +37,7 @@ function App() {
         loadLb: Number(loadLb),
       })
       setPlan(result)
-      setSelectedId(result.routes[0]?.id ?? null)
+      setSelectedId(result.recommendation.route_id)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong')
     } finally {
@@ -100,13 +100,18 @@ function App() {
         {error && <p className="error">{error}</p>}
 
         {plan && (
+          <div className={`recommendation${plan.recommendation.warning ? ' has-warning' : ''}`}>
+            <strong>Recommended: Route {plan.recommendation.route_id}</strong>
+            <p>{plan.recommendation.reason}</p>
+            {plan.recommendation.warning && <p className="warning">{plan.recommendation.warning}</p>}
+          </div>
+        )}
+
+        {plan && (
           <ul className="route-list">
-            {plan.routes.map((route) => {
+            {[...plan.routes].sort((a, b) => a.rank - b.rank).map((route) => {
               const arrival = route.checkpoints[route.checkpoints.length - 1]
-              const worst = route.checkpoints.reduce(
-                (max, c) => (c.risk.score > max.score ? c.risk : max),
-                route.checkpoints[0].risk,
-              )
+              const { summary } = route
               return (
                 <li key={route.id}>
                   <button
@@ -117,15 +122,18 @@ function App() {
                   >
                     <strong>
                       Route {route.id}
-                      <span className="risk-badge" style={{ background: RISK_COLORS[worst.level] }}>
-                        Worst: {worst.level}
+                      {route.recommended && <span className="recommended-badge">Recommended</span>}
+                      <span className="risk-badge" style={{ background: RISK_COLORS[summary.worst_level] }}>
+                        Worst: {summary.worst_level}
                       </span>
                     </strong>
                     <span>
-                      {route.distance_miles} mi &middot; {formatDuration(route.duration_s)}
+                      {route.distance_miles} mi &middot; {formatDuration(route.duration_s)} &middot; Arrive{' '}
+                      {arrival ? formatEta(arrival.eta) : '-'}
                     </span>
-                    <span>
-                      Arrive {arrival ? formatEta(arrival.eta) : '-'} &middot; {route.checkpoints.length} checkpoints
+                    <span className="risk-stats">
+                      Severe {summary.severe_miles} mi &middot; High {summary.high_miles} mi &middot; Avg risk{' '}
+                      {summary.average_risk.toFixed(2)}
                     </span>
                   </button>
                 </li>

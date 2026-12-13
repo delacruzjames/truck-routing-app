@@ -117,6 +117,45 @@
   font-weight: 600;
 }
 
+.recommended-badge {
+  margin-left: auto;
+  margin-right: 0.35rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.risk-stats {
+  color: #475569;
+  font-size: 0.8rem;
+}
+
+.recommendation {
+  margin-top: 1rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 6px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  font-size: 0.88rem;
+}
+
+.recommendation p {
+  margin: 0.3rem 0 0;
+}
+
+.recommendation.has-warning {
+  background: #fff7ed;
+  border-color: #fdba74;
+}
+
+.recommendation .warning {
+  color: #c2410c;
+  font-weight: 600;
+}
+
 .legend {
   display: flex;
   flex-wrap: wrap;

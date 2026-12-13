@@ -90,6 +90,48 @@ def test_near_identical_detour_is_discarded(monkeypatch):
     assert [round(r.distance_miles) for r in routes] == [520, 560, 600]
 
 
+def out_and_back_feature(distance_miles, duration_s):
+    """A route that drives a spur out and back: the last points retrace earlier ones."""
+    out = [[-104.0 - i * 0.01, 39.0] for i in range(20)]
+    spur = [[-104.2, 39.0 + i * 0.01] for i in range(1, 6)]
+    coords = out + spur + spur[-2::-1] + [[-104.2, 39.0]] + [[-104.2 - i * 0.01, 39.0] for i in range(1, 20)]
+    return {
+        'geometry': {'coordinates': coords},
+        'properties': {'summary': {'distance': distance_miles * routing.METERS_PER_MILE, 'duration': duration_s}},
+    }
+
+
+def test_out_and_back_detour_is_rejected(monkeypatch):
+    install(
+        monkeypatch,
+        ok(feature(520, 30000)),
+        ok(out_and_back_feature(600, 40000)),
+        ok(feature(560, 32000)),
+        ok(feature(610, 34000)),
+    )
+    routes = get_route_options(DENVER, SALT_LAKE)
+    assert [round(r.distance_miles) for r in routes] == [520, 560, 610]
+
+
+def test_detour_more_than_twice_as_slow_is_rejected(monkeypatch):
+    install(
+        monkeypatch,
+        ok(feature(520, 30000)),
+        ok(feature(900, 61000)),
+        ok(feature(560, 32000)),
+        ok(feature(610, 34000)),
+    )
+    routes = get_route_options(DENVER, SALT_LAKE)
+    assert [round(r.distance_miles) for r in routes] == [520, 560, 610]
+
+
+def test_backtrack_ratio():
+    clean = routing._parse_feature(feature(30, 2000))
+    spur = routing._parse_feature(out_and_back_feature(30, 2000))
+    assert routing._backtrack_ratio(clean) == 0
+    assert routing._backtrack_ratio(spur) > routing.MAX_BACKTRACK_RATIO
+
+
 def test_failed_detour_is_skipped(monkeypatch):
     install(
         monkeypatch,
