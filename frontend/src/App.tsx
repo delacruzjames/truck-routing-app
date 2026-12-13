@@ -2,14 +2,22 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import 'leaflet/dist/leaflet.css'
 import './App.css'
-import { fetchRouteOptions, formatDuration } from './api'
-import type { RouteOptionsResponse } from './api'
+import { INTERVAL_OPTIONS, fetchRouteOptions, formatDuration, formatEta, toDateTimeLocal } from './api'
+import type { IntervalMiles, RouteOptionsResponse } from './api'
 import RouteMap from './components/RouteMap'
 import { ROUTE_COLORS } from './constants'
+
+function nextQuarterHour(): Date {
+  const date = new Date()
+  date.setMinutes(Math.ceil(date.getMinutes() / 15) * 15, 0, 0)
+  return date
+}
 
 function App() {
   const [origin, setOrigin] = useState('Denver, CO')
   const [destination, setDestination] = useState('Salt Lake City, UT')
+  const [departure, setDeparture] = useState(() => toDateTimeLocal(nextQuarterHour()))
+  const [intervalMiles, setIntervalMiles] = useState<IntervalMiles>(25)
   const [plan, setPlan] = useState<RouteOptionsResponse | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -20,7 +28,12 @@ function App() {
     setLoading(true)
     setError(null)
     try {
-      const result = await fetchRouteOptions(origin, destination)
+      const result = await fetchRouteOptions({
+        origin,
+        destination,
+        departureTime: new Date(departure),
+        intervalMiles,
+      })
       setPlan(result)
       setSelectedId(result.routes[0]?.id ?? null)
     } catch (err) {
@@ -43,6 +56,28 @@ function App() {
             Destination
             <input value={destination} onChange={(e) => setDestination(e.target.value)} required />
           </label>
+          <label>
+            Departure
+            <input
+              type="datetime-local"
+              value={departure}
+              onChange={(e) => setDeparture(e.target.value)}
+              required
+            />
+          </label>
+          <label>
+            Weather checkpoint every
+            <select
+              value={intervalMiles}
+              onChange={(e) => setIntervalMiles(Number(e.target.value) as IntervalMiles)}
+            >
+              {INTERVAL_OPTIONS.map((miles) => (
+                <option key={miles} value={miles}>
+                  {miles} miles
+                </option>
+              ))}
+            </select>
+          </label>
           <button type="submit" disabled={loading}>
             {loading ? 'Finding routes...' : 'Find routes'}
           </button>
@@ -52,21 +87,27 @@ function App() {
 
         {plan && (
           <ul className="route-list">
-            {plan.routes.map((route) => (
-              <li key={route.id}>
-                <button
-                  type="button"
-                  className={`route-card${route.id === selectedId ? ' selected' : ''}`}
-                  style={{ borderLeftColor: ROUTE_COLORS[route.id] }}
-                  onClick={() => setSelectedId(route.id)}
-                >
-                  <strong>Route {route.id}</strong>
-                  <span>
-                    {route.distance_miles} mi &middot; {formatDuration(route.duration_s)}
-                  </span>
-                </button>
-              </li>
-            ))}
+            {plan.routes.map((route) => {
+              const arrival = route.checkpoints[route.checkpoints.length - 1]
+              return (
+                <li key={route.id}>
+                  <button
+                    type="button"
+                    className={`route-card${route.id === selectedId ? ' selected' : ''}`}
+                    style={{ borderLeftColor: ROUTE_COLORS[route.id] }}
+                    onClick={() => setSelectedId(route.id)}
+                  >
+                    <strong>Route {route.id}</strong>
+                    <span>
+                      {route.distance_miles} mi &middot; {formatDuration(route.duration_s)}
+                    </span>
+                    <span>
+                      Arrive {arrival ? formatEta(arrival.eta) : '-'} &middot; {route.checkpoints.length} checkpoints
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
           </ul>
         )}
       </aside>
