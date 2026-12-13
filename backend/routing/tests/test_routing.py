@@ -120,6 +120,31 @@ def test_results_are_cached(monkeypatch):
     assert len(fake.bodies) == 1
 
 
+def test_timeline_built_from_step_durations():
+    feature_with_steps = {
+        'geometry': {'coordinates': [[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]]},
+        'properties': {
+            'summary': {'distance': 222_000, 'duration': 3600},
+            'segments': [
+                {'steps': [{'way_points': [0, 1], 'duration': 600}]},
+                {'steps': [{'way_points': [1, 2], 'duration': 3000}, {'way_points': [2, 2], 'duration': 0}]},
+            ],
+        },
+    }
+    route = routing._parse_feature(feature_with_steps)
+    assert route.timeline == [0, 600, 3600]
+
+
+def test_timeline_is_none_without_steps():
+    assert routing._parse_feature(feature(30, 2000)).timeline is None
+
+
+def test_steps_are_requested(monkeypatch):
+    fake = install(monkeypatch, ok(feature(30, 2000), feature(33, 2200), feature(36, 2300)))
+    get_route_options(DENVER, BOULDER)
+    assert fake.bodies[0]['instructions'] is True
+
+
 def test_geometry_is_converted_to_lat_lon(monkeypatch):
     install(monkeypatch, ok(feature(30, 2000), feature(33, 2200), feature(36, 2300)))
     route = get_route_options(DENVER, BOULDER)[0]
