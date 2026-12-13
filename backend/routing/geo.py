@@ -40,3 +40,41 @@ def cumulative_miles(points):
 
 def midpoint(a, b):
     return destination_point(a, bearing_degrees(a, b), haversine_miles(a, b) / 2)
+
+
+def _offset_sq(p, a, b, lon_scale):
+    """Squared distance (in degrees of latitude) from p to segment a-b, on a locally flat projection."""
+    px, py = p[1] * lon_scale, p[0]
+    ax, ay = a[1] * lon_scale, a[0]
+    bx, by = b[1] * lon_scale, b[0]
+    dx, dy = bx - ax, by - ay
+    length_sq = dx * dx + dy * dy
+    t = 0.0 if length_sq == 0 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length_sq))
+    ex, ey = ax + t * dx - px, ay + t * dy - py
+    return ex * ex + ey * ey
+
+
+def simplify(points, tolerance_deg=0.00015, precision=5):
+    """Douglas-Peucker line simplification, keeping the endpoints.
+
+    The default tolerance is about 15 m, below what a map can show at street zoom.
+    Iterative rather than recursive, so long routes can't hit the recursion limit.
+    """
+    if len(points) < 3:
+        return [[round(lat, precision), round(lon, precision)] for lat, lon in points]
+    lon_scale = math.cos(math.radians(sum(p[0] for p in points) / len(points)))
+    tolerance_sq = tolerance_deg ** 2
+    keep = [False] * len(points)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(points) - 1)]
+    while stack:
+        start, end = stack.pop()
+        farthest, max_sq = None, tolerance_sq
+        for i in range(start + 1, end):
+            d = _offset_sq(points[i], points[start], points[end], lon_scale)
+            if d > max_sq:
+                farthest, max_sq = i, d
+        if farthest is not None:
+            keep[farthest] = True
+            stack += [(start, farthest), (farthest, end)]
+    return [[round(lat, precision), round(lon, precision)] for (lat, lon), k in zip(points, keep) if k]

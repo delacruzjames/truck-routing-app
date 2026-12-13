@@ -1,13 +1,13 @@
 import { useEffect } from 'react'
 import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMap } from 'react-leaflet'
 import { latLngBounds } from 'leaflet'
-import type { RouteOption, RouteOptionsResponse } from '../api'
+import type { RouteOption, TripPlan } from '../api'
 import { formatDuration, formatEta } from '../api'
 import { RISK_COLORS, ROUTE_COLORS } from '../constants'
 
 const US_CENTER: [number, number] = [39.5, -98.35]
 
-function FitToRoutes({ plan }: { plan: RouteOptionsResponse }) {
+function FitToRoutes({ plan }: { plan: TripPlan }) {
   const map = useMap()
   useEffect(() => {
     const bounds = latLngBounds(plan.routes.flatMap((r) => r.geometry))
@@ -52,7 +52,7 @@ function CheckpointMarkers({ route }: { route: RouteOption }) {
 }
 
 interface Props {
-  plan: RouteOptionsResponse | null
+  plan: TripPlan | null
   selectedId: string | null
   onSelect: (id: string) => void
 }

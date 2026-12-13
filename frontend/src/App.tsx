@@ -2,8 +2,8 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import 'leaflet/dist/leaflet.css'
 import './App.css'
-import { INTERVAL_OPTIONS, fetchRouteOptions, formatDuration, formatEta, toDateTimeLocal } from './api'
-import type { IntervalMiles, RouteOptionsResponse } from './api'
+import { INTERVAL_OPTIONS, fetchTripPlan, formatDuration, formatEta, toDateTimeLocal } from './api'
+import type { IntervalMiles, TripPlan } from './api'
 import RouteMap from './components/RouteMap'
 import { RISK_COLORS, RISK_LEVELS, ROUTE_COLORS } from './constants'
 
@@ -19,7 +19,7 @@ function App() {
   const [departure, setDeparture] = useState(() => toDateTimeLocal(nextQuarterHour()))
   const [intervalMiles, setIntervalMiles] = useState<IntervalMiles>(25)
   const [loadLb, setLoadLb] = useState('42000')
-  const [plan, setPlan] = useState<RouteOptionsResponse | null>(null)
+  const [plan, setPlan] = useState<TripPlan | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -29,7 +29,7 @@ function App() {
     setLoading(true)
     setError(null)
     try {
-      const result = await fetchRouteOptions({
+      const result = await fetchTripPlan({
         origin,
         destination,
         departureTime: new Date(departure),

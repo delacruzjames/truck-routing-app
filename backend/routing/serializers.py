@@ -30,7 +30,7 @@ class RiskAssessResponseSerializer(serializers.Serializer):
     reasons = serializers.ListField(child=serializers.CharField())
 
 
-class RouteOptionsRequestSerializer(serializers.Serializer):
+class TripPlanRequestSerializer(serializers.Serializer):
     origin = serializers.CharField(max_length=200, help_text='Address, city, or "lat, lon"')
     destination = serializers.CharField(max_length=200, help_text='Address, city, or "lat, lon"')
     departure_time = serializers.DateTimeField(
@@ -108,7 +108,7 @@ class RecommendationSerializer(serializers.Serializer):
     warning = serializers.CharField(allow_null=True, help_text='Set when even the best route has Severe or No Travel miles')
 
 
-class RouteOptionsResponseSerializer(serializers.Serializer):
+class TripPlanResponseSerializer(serializers.Serializer):
     departure_time = serializers.DateTimeField()
     interval_miles = serializers.IntegerField()
     load_lb = serializers.FloatField()

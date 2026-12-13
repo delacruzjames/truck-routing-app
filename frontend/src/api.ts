@@ -67,7 +67,7 @@ export interface Recommendation {
   warning: string | null
 }
 
-export interface RouteOptionsResponse {
+export interface TripPlan {
   departure_time: string
   interval_miles: IntervalMiles
   load_lb: number
@@ -93,8 +93,8 @@ function errorMessage(body: unknown, status: number): string {
   return `Request failed (${status})`
 }
 
-export async function fetchRouteOptions(trip: TripRequest): Promise<RouteOptionsResponse> {
-  const res = await fetch('/api/routes/options', {
+export async function fetchTripPlan(trip: TripRequest): Promise<TripPlan> {
+  const res = await fetch('/api/routes/plan', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -107,7 +107,7 @@ export async function fetchRouteOptions(trip: TripRequest): Promise<RouteOptions
   })
   const body = await res.json().catch(() => null)
   if (!res.ok) throw new Error(errorMessage(body, res.status))
-  return body as RouteOptionsResponse
+  return body as TripPlan
 }
 
 export function formatDuration(seconds: number): string {

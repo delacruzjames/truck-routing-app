@@ -10,8 +10,8 @@ from .risk import assess_checkpoint
 from .serializers import (
     RiskAssessRequestSerializer,
     RiskAssessResponseSerializer,
-    RouteOptionsRequestSerializer,
-    RouteOptionsResponseSerializer,
+    TripPlanRequestSerializer,
+    TripPlanResponseSerializer,
 )
 from .services.geocoding import GeocodingError, geocode
 from .services.routing import RoutingError, get_route_options
@@ -53,8 +53,8 @@ def assess_risk(request):
 
 @extend_schema(
     summary='Fetch up to 3 truck routes with checkpoints scored by forecast weather at each ETA',
-    request=RouteOptionsRequestSerializer,
-    responses=RouteOptionsResponseSerializer,
+    request=TripPlanRequestSerializer,
+    responses=TripPlanResponseSerializer,
     examples=[
         OpenApiExample(
             'Denver to Salt Lake City',
@@ -64,8 +64,8 @@ def assess_risk(request):
     ],
 )
 @api_view(['POST'])
-def route_options(request):
-    params = RouteOptionsRequestSerializer(data=request.data)
+def plan_trip(request):
+    params = TripPlanRequestSerializer(data=request.data)
     params.is_valid(raise_exception=True)
 
     try:

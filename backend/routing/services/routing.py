@@ -15,7 +15,7 @@ import requests
 from django.conf import settings
 from django.core.cache import cache
 
-from ..geo import bearing_degrees, cumulative_miles, destination_point, haversine_miles, midpoint
+from ..geo import bearing_degrees, cumulative_miles, destination_point, haversine_miles, midpoint, simplify
 
 ORS_URL = 'https://api.heigit.org/openrouteservice/v2/directions/driving-hgv/geojson'
 METERS_PER_MILE = 1609.344
@@ -48,7 +48,8 @@ class Route:
         return {
             'distance_miles': round(self.distance_miles, 1),
             'duration_s': round(self.duration_s),
-            'geometry': self.geometry,
+            # Display copy only; checkpoints and ETAs use the full-detail line.
+            'geometry': simplify(self.geometry),
         }
 
 
