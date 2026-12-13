@@ -4,7 +4,7 @@ A React + Django web app that helps a truck driver choose the safest route based
 
 The driver enters an origin, a destination, a departure time and a load weight. The backend fetches three truck route options, samples the forecast along each route at the time the truck is expected to be there, scores the risk with the assessment's rules, and recommends a route. The frontend shows the routes, checkpoints and a weather heatmap on a map.
 
-> **Status:** work in progress. Done: project setup, Docker, API docs, risk engine, geocoding and route options, route preview map. Next: checkpoints and ETAs, weather sampling, recommendation, full map UI, heatmap. See [Roadmap](#roadmap).
+> **Status:** work in progress. Done: project setup, Docker, API docs, risk engine, geocoding and route options, checkpoints with ETAs, route preview map. Next: weather sampling, recommendation, full map UI, heatmap. See [Roadmap](#roadmap).
 
 ## Contents
 
@@ -13,6 +13,7 @@ The driver enters an origin, a destination, a departure time and a load weight. 
 - [Architecture](#architecture)
 - [Risk rules](#risk-rules)
 - [Route options](#route-options)
+- [Checkpoints and ETAs](#checkpoints-and-etas)
 - [API](#api)
 - [Testing](#testing)
 - [Project structure](#project-structure)
@@ -75,7 +76,7 @@ Browser (React + Leaflet)
 Django REST API
       |-- geocode origin/destination ........ Nominatim
       |-- fetch 3 truck routes .............. OpenRouteService
-      |-- checkpoints + ETAs every N miles .. (Step 4)
+      |-- checkpoints + ETAs every N miles .. routing/checkpoints.py
       |-- forecast at each ETA .............. Open-Meteo (Step 5)
       |-- score risk ........................ routing/risk.py
       `-- rank and recommend ................ (Step 6)
@@ -124,6 +125,18 @@ OpenRouteService only returns native alternative routes for short trips (about 1
 
 Example, Denver, CO to Salt Lake City, UT: A 491 mi / 10.2 h, B 562 mi / 12.5 h (north through Wyoming on I-80), C 632 mi / 17.2 h.
 
+## Checkpoints and ETAs
+
+Implemented in [`backend/routing/checkpoints.py`](backend/routing/checkpoints.py).
+
+Weather is sampled at checkpoints every **10, 25 or 50 miles** (chosen by the user), at the time the truck is expected to **arrive** there, not at departure.
+
+1. **Placement.** Distance is measured along the route line and scaled so the last checkpoint matches the provider's reported distance. Checkpoints sit at mile 0, every interval, and at the destination. A regular checkpoint within 0.5 miles of the destination is merged into it.
+2. **Arrival times.** OpenRouteService returns a duration for every step of the route (each stretch of road between turns). Each step's duration is spread across its points in proportion to distance, giving an elapsed time for every point on the line. A checkpoint's ETA is the departure time plus the elapsed time interpolated at its mile. Highway stretches therefore move faster than city or mountain stretches, instead of assuming one average speed.
+3. **Segment miles.** Each checkpoint represents the road from halfway back to the previous checkpoint to halfway forward to the next. These segments add up to the full route distance and are what the recommendation counts as Severe or High miles.
+
+Example, Denver to Salt Lake City, 50-mile interval: route A gets 11 checkpoints, with segment miles summing to exactly 490.9. Around the mountain stretch near mile 150 the step-based ETA runs about 7 minutes behind a constant-speed estimate.
+
 ## API
 
 Full, interactive documentation is served at `/api/docs` (Swagger UI) and `/api/schema` (OpenAPI 3).
@@ -132,7 +145,7 @@ Full, interactive documentation is served at `/api/docs` (Swagger UI) and `/api/
 |---|---|---|
 | GET | `/api/health` | Health check |
 | POST | `/api/risk/assess` | Classify weather risk for one checkpoint |
-| POST | `/api/routes/options` | Geocode origin and destination, return up to 3 routes |
+| POST | `/api/routes/options` | Geocode origin and destination, return up to 3 routes with checkpoints and ETAs |
 
 **Example: assess one checkpoint**
 
@@ -158,10 +171,17 @@ curl -X POST http://localhost:8001/api/risk/assess \
 ```bash
 curl -X POST http://localhost:8001/api/routes/options \
   -H 'Content-Type: application/json' \
-  -d '{"origin": "Denver, CO", "destination": "Salt Lake City, UT"}'
+  -d '{"origin": "Denver, CO", "destination": "Salt Lake City, UT",
+       "departure_time": "2026-12-14T08:00:00-07:00", "interval_miles": 50}'
 ```
 
-Returns the geocoded `origin` and `destination`, and `routes`: each with `id`, `distance_miles`, `duration_s` and `geometry` as `[[lat, lon], ...]`.
+| Field | Required | Notes |
+|---|---|---|
+| `origin`, `destination` | yes | Address, city, or `"lat, lon"` |
+| `departure_time` | no | ISO 8601 with timezone. Defaults to now. Must be no more than 1 hour in the past and within 7 days |
+| `interval_miles` | no | `10`, `25` (default) or `50` |
+
+Returns the geocoded `origin` and `destination`, and `routes`: each with `id`, `distance_miles`, `duration_s`, `geometry` as `[[lat, lon], ...]`, and `checkpoints`, each with `mile`, `lat`, `lon`, `eta`, `elapsed_s` and `segment_miles`.
 
 **Errors:** invalid input or an unknown place returns `400` with the field and message. A failure in an upstream service (routing quota, outage) returns `502` with the provider's reason.
 
@@ -171,12 +191,13 @@ Returns the geocoded `origin` and `destination`, and `routes`: each with `id`, `
 make test
 ```
 
-66 backend tests, all offline (external APIs are replaced with fake responses), covering:
+84 backend tests, all offline (external APIs are replaced with fake responses), covering:
 
 - every threshold edge for wind, rain and snow, and each load rule at exactly 30,000 / 40,000 lb and one pound above
 - geocoding: coordinate input, caching, unknown places, network failures
-- routing: detour alternatives, duplicate removal, failed detours, provider errors, `[lon, lat]` conversion, caching
-- API endpoints: response shapes, validation (`400`) and upstream failures (`502`)
+- routing: detour alternatives, duplicate removal, failed detours, provider errors, `[lon, lat]` conversion, caching, per-step timelines
+- checkpoints: placement for each interval, interpolated positions, constant-speed and step-based ETAs, segment miles summing to the route distance, merging a checkpoint next to the destination
+- API endpoints: response shapes, departure and interval validation (`400`) and upstream failures (`502`)
 
 The OpenAPI schema is validated with `python manage.py spectacular --validate --fail-on-warn`.
 
@@ -190,6 +211,7 @@ truck-routing-app/
 │   ├── config/                 Django settings and root URLs
 │   └── routing/
 │       ├── risk.py             risk classification and load rules
+│       ├── checkpoints.py      checkpoints every N miles, ETAs, segment miles
 │       ├── geo.py              distance / bearing / midpoint helpers
 │       ├── services/
 │       │   ├── geocoding.py    Nominatim client
@@ -224,6 +246,8 @@ Settings are read from `backend/.env` (template: [`backend/.env.example`](backen
 - **In-memory cache.** Fine for a single server process. Several processes would need a shared cache such as Redis.
 - **Truck restrictions.** Routes use the heavy goods vehicle profile but don't yet pass vehicle weight or dimensions, so weight-limited bridges aren't avoided.
 - **Detour quality.** A sideways via-point can land near a dead-end road, producing a route that goes out and back. Planned fix: discard detours that are much slower than the fastest route.
+- **No driver rest breaks.** ETAs assume continuous driving at the provider's estimated speeds. Hours-of-service rules (for example a 30-minute break after 8 hours and a 10-hour rest after 11 hours of driving) would push later checkpoints into later forecast hours.
+- **ETA display timezone.** ETAs are sent in UTC and shown in the browser's timezone, not the local timezone at each checkpoint.
 - **OpenRouteService endpoint.** The legacy host `api.openrouteservice.org` was retired on 2026-11-24; the app uses `api.heigit.org/openrouteservice`.
 - **Development setup only.** Docker runs Django's dev server and Vite's dev server. Production hosting is part of Step 10.
 
@@ -232,7 +256,7 @@ Settings are read from `backend/.env` (template: [`backend/.env.example`](backen
 - [x] Step 1 – Project setup (Django REST + React/Vite), Docker, Makefile, Swagger docs
 - [x] Step 2 – Risk engine with load rules
 - [x] Step 3 – Geocoding and three route options, route preview map
-- [ ] Step 4 – Checkpoints every 10 / 25 / 50 miles with ETAs
+- [x] Step 4 – Checkpoints every 10 / 25 / 50 miles with ETAs
 - [ ] Step 5 – Hourly forecast at each checkpoint's ETA (Open-Meteo)
 - [ ] Step 6 – Route recommendation (Severe miles, High miles, average risk, travel time)
 - [ ] Step 7 – `POST /api/routes/plan` endpoint

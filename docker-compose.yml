@@ -1,6 +1,7 @@
 services:
   backend:
     build: ./backend
+    restart: unless-stopped
     env_file:
       - path: ./backend/.env
         required: false
@@ -20,6 +21,8 @@ services:
 
   frontend:
     build: ./frontend
+    # The dev server can crash if it reads a file mid-save while polling.
+    restart: unless-stopped
     environment:
       API_PROXY_TARGET: http://backend:8000
       VITE_USE_POLLING: "true"
