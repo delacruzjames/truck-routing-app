@@ -12,7 +12,7 @@ The driver enters an origin, a destination, a departure time and a load weight. 
 - [Tech stack](#tech-stack)
 - [Architecture](#architecture)
 - [Risk rules](#risk-rules)
-- [Route options](#route-options)
+- [Route options](#plan-trip)
 - [Checkpoints and ETAs](#checkpoints-and-etas)
 - [Weather at each checkpoint](#weather-at-each-checkpoint)
 - [Recommendation](#recommendation)
@@ -176,7 +176,7 @@ Full, interactive documentation is served at `/api/docs` (Swagger UI) and `/api/
 |---|---|---|
 | GET | `/api/health` | Health check |
 | POST | `/api/risk/assess` | Classify weather risk for one checkpoint |
-| POST | `/api/routes/options` | Geocode origin and destination, return up to 3 routes with checkpoints scored by forecast weather at each ETA |
+| POST | `/api/routes/plan` | Geocode origin and destination, return up to 3 routes with checkpoints scored by forecast weather at each ETA |
 
 **Example: assess one checkpoint**
 
@@ -200,7 +200,7 @@ curl -X POST http://localhost:8001/api/risk/assess \
 **Example: route options**
 
 ```bash
-curl -X POST http://localhost:8001/api/routes/options \
+curl -X POST http://localhost:8001/api/routes/plan \
   -H 'Content-Type: application/json' \
   -d '{"origin": "Denver, CO", "destination": "Salt Lake City, UT",
        "departure_time": "2026-12-14T08:00:00-07:00", "interval_miles": 50, "load_lb": 42000}'
@@ -215,6 +215,8 @@ curl -X POST http://localhost:8001/api/routes/options \
 
 Returns the geocoded `origin` and `destination`, and `routes`: each with `id`, `distance_miles`, `duration_s`, `geometry` as `[[lat, lon], ...]`, and `checkpoints`, each with `mile`, `lat`, `lon`, `eta`, `elapsed_s`, `segment_miles`, `weather` (forecast hour used, wind, gusts, rain, snow) and `risk` (overall level, per-factor levels and reasons).
 
+**Route lines are simplified for display.** Checkpoints and ETAs are computed on the full-detail line from OpenRouteService. The `geometry` sent to the browser is then simplified with Douglas–Peucker (about 15 m tolerance, coordinates rounded to 5 decimals, about 1 m). For Denver to Salt Lake City at 10-mile checkpoints, this cuts the response from 325 KB to 91 KB (about 12,200 points down to 2,560) with no visible change on the map.
+
 **Errors:** invalid input or an unknown place returns `400` with the field and message. A failure in an upstream service (routing quota, weather outage) returns `502` with the provider's reason.
 
 ## Testing
@@ -223,9 +225,10 @@ Returns the geocoded `origin` and `destination`, and `routes`: each with `id`, `
 make test
 ```
 
-119 backend tests, all offline (external APIs are replaced with fake responses), covering:
+122 backend tests, all offline (external APIs are replaced with fake responses), covering:
 
 - every threshold edge for wind, rain and snow, and each load rule at exactly 30,000 / 40,000 lb and one pound above
+- geometry: line simplification keeps corners, drops straight runs, stays within tolerance
 - geocoding: coordinate input, caching, unknown places, network failures
 - recommendation: each ranking criterion deciding on its own, No Travel ranked last, the travel-time tie-break, mile-weighted average risk, rounding noise, reason and warning text
 - routing: detour alternatives, duplicate removal, out-and-back and too-slow detours rejected, failed detours, provider errors, `[lon, lat]` conversion, caching, per-step timelines
@@ -297,7 +300,7 @@ Settings are read from `backend/.env` (template: [`backend/.env.example`](backen
 - [x] Step 4 – Checkpoints every 10 / 25 / 50 miles with ETAs
 - [x] Step 5 – Hourly forecast at each checkpoint's ETA (Open-Meteo)
 - [x] Step 6 – Route recommendation (Severe miles, High miles, average risk, travel time)
-- [ ] Step 7 – `POST /api/routes/plan` endpoint
+- [x] Step 7 – `POST /api/routes/plan` endpoint
 - [ ] Step 8 – Full trip form, risk-colored routes, checkpoint popups, route summaries
 - [ ] Step 9 – Weather heatmap with a 0–48 hour forecast slider
 - [ ] Step 10 – Deployment, final docs, walkthrough video

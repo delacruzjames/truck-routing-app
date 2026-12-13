@@ -44,7 +44,7 @@ def one_route(monkeypatch):
 
 
 def post_trip(**overrides):
-    return APIClient().post('/api/routes/options', {**TRIP, **overrides}, format='json')
+    return APIClient().post('/api/routes/plan', {**TRIP, **overrides}, format='json')
 
 
 def test_assess_risk_returns_load_adjusted_level():
@@ -67,7 +67,7 @@ def test_assess_risk_rejects_negative_values():
     assert 'wind_mph' in response.json()
 
 
-def test_route_options_returns_places_and_labeled_routes(monkeypatch, weather):
+def test_plan_trip_returns_places_and_labeled_routes(monkeypatch, weather):
     places = {'Denver': Place('Denver, CO', 39.74, -104.99), 'Salt Lake City': Place('Salt Lake City, UT', 40.76, -111.89)}
     monkeypatch.setattr(views, 'geocode', lambda q: places[q])
     monkeypatch.setattr(views, 'get_route_options', lambda o, d: [
@@ -102,7 +102,7 @@ def test_all_routes_share_one_batched_forecast_lookup(monkeypatch, weather):
     assert len(weather.calls[0]) == 3 + 2  # route A: 0, 50, 100; route B: 0, 50
 
 
-def test_route_options_uses_requested_departure_and_interval(one_route, weather):
+def test_plan_trip_uses_requested_departure_and_interval(one_route, weather):
     departure = (timezone.now() + timedelta(hours=3)).replace(microsecond=0)
 
     response = post_trip(departure_time=departure.isoformat(), interval_miles=50)
@@ -159,19 +159,19 @@ def test_light_load_is_not_escalated(one_route, weather):
     ({'load_lb': -5}, 'load_lb'),
     ({'load_lb': None}, 'load_lb'),
 ])
-def test_route_options_rejects_bad_trip_settings(payload, field):
+def test_plan_trip_rejects_bad_trip_settings(payload, field):
     response = post_trip(**payload)
     assert response.status_code == 400
     assert field in response.json()
 
 
 def test_load_is_required():
-    response = APIClient().post('/api/routes/options', {'origin': 'A', 'destination': 'B'}, format='json')
+    response = APIClient().post('/api/routes/plan', {'origin': 'A', 'destination': 'B'}, format='json')
     assert response.status_code == 400
     assert 'load_lb' in response.json()
 
 
-def test_route_options_unknown_place_is_400(monkeypatch):
+def test_plan_trip_unknown_place_is_400(monkeypatch):
     def fail(query):
         raise GeocodingError(f'Could not find location "{query}"')
 
@@ -181,7 +181,7 @@ def test_route_options_unknown_place_is_400(monkeypatch):
     assert 'Could not find' in response.json()['location']
 
 
-def test_route_options_routing_failure_is_502(monkeypatch):
+def test_plan_trip_routing_failure_is_502(monkeypatch):
     def fail(origin, destination):
         raise RoutingError('Routing failed (429): Quota exceeded')
 
