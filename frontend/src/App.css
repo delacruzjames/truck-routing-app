@@ -1,3 +1,102 @@
-.app {
-  padding: 2rem;
+.layout {
+  display: flex;
+  height: 100vh;
+}
+
+.sidebar {
+  width: 340px;
+  flex-shrink: 0;
+  padding: 1.25rem;
+  overflow-y: auto;
+  background: #fff;
+  border-right: 1px solid #e5e7eb;
+}
+
+.sidebar h1 {
+  font-size: 1.25rem;
+  margin: 0 0 1rem;
+}
+
+.trip-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.trip-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.trip-form input {
+  padding: 0.5rem 0.6rem;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  font-size: 0.95rem;
+}
+
+.trip-form button {
+  padding: 0.6rem;
+  border: none;
+  border-radius: 6px;
+  background: #1e3a5f;
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.trip-form button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.error {
+  margin-top: 1rem;
+  padding: 0.6rem;
+  border-radius: 6px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 0.9rem;
+}
+
+.route-list {
+  list-style: none;
+  padding: 0;
+  margin: 1.25rem 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.route-card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.65rem 0.75rem;
+  text-align: left;
+  border: 1px solid #e5e7eb;
+  border-left: 5px solid;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+  font: inherit;
+}
+
+.route-card.selected {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+
+.route-card span {
+  font-size: 0.85rem;
+  color: #4b5563;
+}
+
+.map {
+  flex: 1;
+  height: 100%;
 }
