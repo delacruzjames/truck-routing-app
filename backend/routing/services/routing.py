@@ -17,7 +17,7 @@ from django.core.cache import cache
 
 from ..geo import bearing_degrees, destination_point, haversine_miles, midpoint
 
-ORS_URL = 'https://api.openrouteservice.org/v2/directions/driving-hgv/geojson'
+ORS_URL = 'https://api.heigit.org/openrouteservice/v2/directions/driving-hgv/geojson'
 METERS_PER_MILE = 1609.344
 TARGET_ROUTES = 3
 NATIVE_ALTERNATIVES_MAX_MILES = 55
@@ -111,13 +111,20 @@ def get_route_options(origin, destination, count=TARGET_ROUTES):
     if cached:
         return cached
 
+    routes = []
+
+    def add_unique(candidates):
+        for candidate in candidates:
+            if not _is_duplicate(candidate, routes):
+                routes.append(candidate)
+
     if haversine_miles(origin, destination) <= NATIVE_ALTERNATIVES_MAX_MILES:
-        routes = _request(
+        add_unique(_request(
             [origin, destination],
             alternative_routes={'target_count': count, 'weight_factor': 1.6, 'share_factor': 0.6},
-        )
+        ))
     else:
-        routes = _request([origin, destination])
+        add_unique(_request([origin, destination]))
 
     if not routes:
         raise RoutingError('No route found between these locations')
@@ -126,12 +133,9 @@ def get_route_options(origin, destination, count=TARGET_ROUTES):
         if len(routes) >= count:
             break
         try:
-            candidates = _request([origin, via, destination])
+            add_unique(_request([origin, via, destination]))
         except RoutingError:
             continue  # e.g. the via-point landed in a lake or across a border
-        for candidate in candidates:
-            if not _is_duplicate(candidate, routes):
-                routes.append(candidate)
 
     routes = sorted(routes[:count], key=lambda r: r.duration_s)
     cache.set(cache_key, routes, CACHE_SECONDS)

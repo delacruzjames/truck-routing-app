@@ -68,6 +68,16 @@ def test_short_trip_uses_native_alternatives(monkeypatch):
     assert len(fake.bodies) == 1
 
 
+def test_duplicate_native_alternatives_are_replaced_by_detours(monkeypatch):
+    install(
+        monkeypatch,
+        ok(feature(28, 2600), feature(35.3, 3700), feature(35.3, 3750)),
+        ok(feature(40, 4000)),
+    )
+    routes = get_route_options(DENVER, BOULDER)
+    assert [round(r.distance_miles, 1) for r in routes] == [28.0, 35.3, 40.0]
+
+
 def test_near_identical_detour_is_discarded(monkeypatch):
     install(
         monkeypatch,
