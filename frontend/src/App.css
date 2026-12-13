@@ -31,7 +31,8 @@
   font-weight: 600;
 }
 
-.trip-form input {
+.trip-form input,
+.trip-form select {
   padding: 0.5rem 0.6rem;
   border: 1px solid #d1d5db;
   border-radius: 6px;

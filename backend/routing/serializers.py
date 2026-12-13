@@ -1,4 +1,12 @@
+from datetime import timedelta
+
+from django.utils import timezone
 from rest_framework import serializers
+
+from .checkpoints import INTERVAL_CHOICES
+
+MAX_DEPARTURE_PAST = timedelta(hours=1)
+MAX_DEPARTURE_AHEAD = timedelta(days=7)
 
 
 class RiskAssessRequestSerializer(serializers.Serializer):
@@ -11,6 +19,30 @@ class RiskAssessRequestSerializer(serializers.Serializer):
 class RouteOptionsRequestSerializer(serializers.Serializer):
     origin = serializers.CharField(max_length=200, help_text='Address, city, or "lat, lon"')
     destination = serializers.CharField(max_length=200, help_text='Address, city, or "lat, lon"')
+    departure_time = serializers.DateTimeField(
+        required=False, help_text='ISO 8601 with timezone, e.g. 2026-12-14T08:00:00-07:00. Defaults to now.'
+    )
+    interval_miles = serializers.ChoiceField(
+        choices=INTERVAL_CHOICES, default=25, help_text='Distance between weather checkpoints'
+    )
+
+    def validate_departure_time(self, value):
+        now = timezone.now()
+        if value < now - MAX_DEPARTURE_PAST:
+            raise serializers.ValidationError('Departure time is in the past.')
+        if value > now + MAX_DEPARTURE_AHEAD:
+            raise serializers.ValidationError('Departure must be within 7 days (forecast range).')
+        return value
+
+
+class CheckpointSerializer(serializers.Serializer):
+    index = serializers.IntegerField()
+    mile = serializers.FloatField(help_text='Distance from origin along the route')
+    lat = serializers.FloatField()
+    lon = serializers.FloatField()
+    eta = serializers.DateTimeField(help_text='Estimated arrival time at this checkpoint')
+    elapsed_s = serializers.IntegerField(help_text='Seconds after departure')
+    segment_miles = serializers.FloatField(help_text='Miles of road this checkpoint represents')
 
 
 class PlaceSerializer(serializers.Serializer):
@@ -27,9 +59,12 @@ class RouteSerializer(serializers.Serializer):
         child=serializers.ListField(child=serializers.FloatField()),
         help_text='Route line as [[lat, lon], ...]',
     )
+    checkpoints = CheckpointSerializer(many=True)
 
 
 class RouteOptionsResponseSerializer(serializers.Serializer):
+    departure_time = serializers.DateTimeField()
+    interval_miles = serializers.IntegerField()
     origin = PlaceSerializer()
     destination = PlaceSerializer()
     routes = RouteSerializer(many=True)

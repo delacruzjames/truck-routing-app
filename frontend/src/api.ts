@@ -1,9 +1,22 @@
 export type LatLon = [number, number]
 
+export const INTERVAL_OPTIONS = [10, 25, 50] as const
+export type IntervalMiles = (typeof INTERVAL_OPTIONS)[number]
+
 export interface Place {
   name: string
   lat: number
   lon: number
+}
+
+export interface Checkpoint {
+  index: number
+  mile: number
+  lat: number
+  lon: number
+  eta: string
+  elapsed_s: number
+  segment_miles: number
 }
 
 export interface RouteOption {
@@ -11,12 +24,22 @@ export interface RouteOption {
   distance_miles: number
   duration_s: number
   geometry: LatLon[]
+  checkpoints: Checkpoint[]
 }
 
 export interface RouteOptionsResponse {
+  departure_time: string
+  interval_miles: IntervalMiles
   origin: Place
   destination: Place
   routes: RouteOption[]
+}
+
+export interface TripRequest {
+  origin: string
+  destination: string
+  departureTime: Date
+  intervalMiles: IntervalMiles
 }
 
 function errorMessage(body: unknown, status: number): string {
@@ -27,11 +50,16 @@ function errorMessage(body: unknown, status: number): string {
   return `Request failed (${status})`
 }
 
-export async function fetchRouteOptions(origin: string, destination: string): Promise<RouteOptionsResponse> {
+export async function fetchRouteOptions(trip: TripRequest): Promise<RouteOptionsResponse> {
   const res = await fetch('/api/routes/options', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ origin, destination }),
+    body: JSON.stringify({
+      origin: trip.origin,
+      destination: trip.destination,
+      departure_time: trip.departureTime.toISOString(),
+      interval_miles: trip.intervalMiles,
+    }),
   })
   const body = await res.json().catch(() => null)
   if (!res.ok) throw new Error(errorMessage(body, res.status))
@@ -42,4 +70,20 @@ export function formatDuration(seconds: number): string {
   const hours = Math.floor(seconds / 3600)
   const minutes = Math.round((seconds % 3600) / 60)
   return hours ? `${hours} h ${minutes} min` : `${minutes} min`
+}
+
+const etaFormat = new Intl.DateTimeFormat(undefined, {
+  weekday: 'short',
+  hour: 'numeric',
+  minute: '2-digit',
+})
+
+export function formatEta(iso: string): string {
+  return etaFormat.format(new Date(iso))
+}
+
+/** Value for an <input type="datetime-local">, in the browser's timezone. */
+export function toDateTimeLocal(date: Date): string {
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
+  return local.toISOString().slice(0, 16)
 }

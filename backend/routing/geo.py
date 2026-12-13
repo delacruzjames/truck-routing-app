@@ -30,5 +30,13 @@ def destination_point(origin, bearing_deg, distance_miles):
     return (math.degrees(lat2), (math.degrees(lon2) + 540) % 360 - 180)
 
 
+def cumulative_miles(points):
+    """Distance from the first point to each point along the line."""
+    totals = [0.0]
+    for prev, cur in zip(points, points[1:]):
+        totals.append(totals[-1] + haversine_miles(prev, cur))
+    return totals
+
+
 def midpoint(a, b):
     return destination_point(a, bearing_degrees(a, b), haversine_miles(a, b) / 2)

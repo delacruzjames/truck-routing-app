@@ -1,9 +1,11 @@
+from django.utils import timezone
 from drf_spectacular.utils import OpenApiExample, extend_schema, inline_serializer
 from rest_framework import serializers, status
 from rest_framework.decorators import api_view
 from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.response import Response
 
+from .checkpoints import build_checkpoints
 from .risk import assess_checkpoint
 from .serializers import (
     RiskAssessRequestSerializer,
@@ -51,13 +53,13 @@ def assess_risk(request):
 
 
 @extend_schema(
-    summary='Geocode origin/destination and fetch up to 3 truck route options',
+    summary='Fetch up to 3 truck routes with weather checkpoints and ETAs',
     request=RouteOptionsRequestSerializer,
     responses=RouteOptionsResponseSerializer,
     examples=[
         OpenApiExample(
             'Denver to Salt Lake City',
-            value={'origin': 'Denver, CO', 'destination': 'Salt Lake City, UT'},
+            value={'origin': 'Denver, CO', 'destination': 'Salt Lake City, UT', 'interval_miles': 50},
             request_only=True,
         ),
     ],
@@ -78,8 +80,19 @@ def route_options(request):
     except RoutingError as exc:
         raise UpstreamServiceError(str(exc))
 
+    departure = params.validated_data.get('departure_time') or timezone.now()
+    interval = params.validated_data['interval_miles']
     return Response({
+        'departure_time': departure.isoformat(),
+        'interval_miles': interval,
         'origin': origin.to_dict(),
         'destination': destination.to_dict(),
-        'routes': [{'id': ROUTE_IDS[i], **route.to_dict()} for i, route in enumerate(routes)],
+        'routes': [
+            {
+                'id': ROUTE_IDS[i],
+                **route.to_dict(),
+                'checkpoints': [c.to_dict() for c in build_checkpoints(route, departure, interval)],
+            }
+            for i, route in enumerate(routes)
+        ],
     })

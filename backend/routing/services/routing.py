@@ -15,7 +15,7 @@ import requests
 from django.conf import settings
 from django.core.cache import cache
 
-from ..geo import bearing_degrees, destination_point, haversine_miles, midpoint
+from ..geo import bearing_degrees, cumulative_miles, destination_point, haversine_miles, midpoint
 
 ORS_URL = 'https://api.heigit.org/openrouteservice/v2/directions/driving-hgv/geojson'
 METERS_PER_MILE = 1609.344
@@ -38,6 +38,8 @@ class Route:
     geometry: list  # [[lat, lon], ...]
     distance_miles: float
     duration_s: float
+    # Seconds from departure to reach each geometry point. None means assume constant speed.
+    timeline: list | None = None
 
     def to_dict(self):
         return {
@@ -53,7 +55,8 @@ def _request(points, **options):
 
     body = {
         'coordinates': [[lon, lat] for lat, lon in points],
-        'instructions': False,
+        # Steps carry per-stretch durations, which give realistic ETAs (highway vs city speed).
+        'instructions': True,
         # -1 lets ORS snap each point to the nearest road, however far away.
         'radiuses': [-1] * len(points),
         **options,
@@ -79,12 +82,42 @@ def _request(points, **options):
 
 
 def _parse_feature(feature):
-    summary = feature['properties'].get('summary', {})
+    properties = feature['properties']
+    summary = properties.get('summary', {})
+    geometry = [[lat, lon] for lon, lat in feature['geometry']['coordinates']]
+    steps = [step for segment in properties.get('segments', []) for step in segment.get('steps', [])]
     return Route(
-        geometry=[[lat, lon] for lon, lat in feature['geometry']['coordinates']],
+        geometry=geometry,
         distance_miles=summary.get('distance', 0) / METERS_PER_MILE,
         duration_s=summary.get('duration', 0),
+        timeline=_timeline_from_steps(geometry, steps),
     )
+
+
+def _timeline_from_steps(geometry, steps):
+    """Spread each step's duration over its geometry points in proportion to distance.
+
+    Each ORS step covers geometry indices way_points[0]..way_points[1] and has
+    its own duration, so slow city streets and fast highways keep their speeds.
+    """
+    if not steps or len(geometry) < 2:
+        return None
+
+    miles = cumulative_miles(geometry)
+    timeline = [None] * len(geometry)
+    timeline[0] = 0.0
+    elapsed = 0.0
+    for step in steps:
+        start, end = step['way_points']
+        start_mile, span = miles[start], miles[end] - miles[start]
+        for i in range(start + 1, end + 1):
+            fraction = (miles[i] - start_mile) / span if span > 0 else (i - start) / (end - start)
+            timeline[i] = elapsed + step['duration'] * fraction
+        elapsed += step['duration']
+
+    if any(t is None for t in timeline):
+        return None
+    return timeline
 
 
 def _is_duplicate(route, existing):
