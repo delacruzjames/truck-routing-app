@@ -103,13 +103,15 @@
 }
 
 .route-card strong {
+  white-space: nowrap;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.3rem 0.5rem;
 }
 
 .risk-badge {
+  margin-left: auto;
   padding: 0.1rem 0.45rem;
   border-radius: 999px;
   color: #fff;
@@ -118,8 +120,6 @@
 }
 
 .recommended-badge {
-  margin-left: auto;
-  margin-right: 0.35rem;
   padding: 0.1rem 0.45rem;
   border-radius: 999px;
   background: #dbeafe;
@@ -182,14 +182,119 @@
   border-radius: 50%;
 }
 
-.checkpoint-tooltip {
+.checkpoint-popup {
   display: flex;
   flex-direction: column;
-  gap: 0.15rem;
-  max-width: 280px;
-  white-space: normal;
+  gap: 0.25rem;
+  min-width: 220px;
+  font-size: 0.82rem;
 }
 
-.checkpoint-tooltip .reason {
+.checkpoint-popup table {
+  border-collapse: collapse;
+}
+
+.checkpoint-popup td {
+  padding: 0.1rem 0.5rem 0.1rem 0;
+}
+
+.checkpoint-popup td:last-child {
+  font-weight: 600;
+}
+
+.checkpoint-popup .reason {
   color: #b91c1c;
+}
+
+.checkpoint-popup .forecast-hour {
+  color: #6b7280;
+  font-size: 0.75rem;
+}
+
+.route-details {
+  margin-top: 1.25rem;
+}
+
+.route-details h2 {
+  margin: 0 0 0.4rem;
+  font-size: 0.85rem;
+}
+
+.risk-bar {
+  display: flex;
+  height: 12px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #e5e7eb;
+}
+
+.risk-bar span {
+  flex-basis: 0;
+}
+
+.risk-bar-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.75rem;
+  list-style: none;
+  padding: 0;
+  margin: 0.4rem 0 1rem;
+  font-size: 0.78rem;
+  color: #4b5563;
+}
+
+.risk-bar-legend li,
+.checkpoint-list button {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.risk-bar-legend i,
+.checkpoint-list i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.checkpoint-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+}
+
+.checkpoint-list button {
+  width: 100%;
+  padding: 0.3rem 0.5rem;
+  border: none;
+  border-bottom: 1px solid #f3f4f6;
+  background: none;
+  font: inherit;
+  font-size: 0.78rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.checkpoint-list button:hover,
+.checkpoint-list button.focused {
+  background: #eff6ff;
+}
+
+.checkpoint-list .mile {
+  width: 3.5rem;
+  font-weight: 600;
+}
+
+.checkpoint-list .eta {
+  flex: 1;
+  color: #4b5563;
+}
+
+.checkpoint-list .conditions {
+  color: #6b7280;
 }

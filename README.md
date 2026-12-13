@@ -217,6 +217,8 @@ Returns the geocoded `origin` and `destination`, and `routes`: each with `id`, `
 
 **Route lines are simplified for display.** Checkpoints and ETAs are computed on the full-detail line from OpenRouteService. The `geometry` sent to the browser is then simplified with Douglas–Peucker (about 15 m tolerance, coordinates rounded to 5 decimals, about 1 m). For Denver to Salt Lake City at 10-mile checkpoints, this cuts the response from 325 KB to 91 KB (about 12,200 points down to 2,560) with no visible change on the map.
 
+**Risk-colored route lines.** Each route also has `risk_segments`: the full-detail line cut at the checkpoint segment boundaries, with neighbouring pieces of the same level merged, then simplified. The map draws the selected route as these colored stretches over a casing in the route's own color. Other routes are drawn dashed, and clicking one selects it. Checkpoint markers live in their own Leaflet pane so they always draw above the lines. Hovering a marker shows mile, level and ETA; clicking opens the weather, per-factor risk, reasons and forecast hour. The sidebar shows the selected route's miles at each risk level as a bar, plus a checkpoint timeline; clicking a row zooms to that checkpoint and opens its popup.
+
 **Errors:** invalid input or an unknown place returns `400` with the field and message. A failure in an upstream service (routing quota, weather outage) returns `502` with the provider's reason.
 
 ## Testing
@@ -225,13 +227,14 @@ Returns the geocoded `origin` and `destination`, and `routes`: each with `id`, `
 make test
 ```
 
-122 backend tests, all offline (external APIs are replaced with fake responses), covering:
+126 backend tests, all offline (external APIs are replaced with fake responses), covering:
 
 - every threshold edge for wind, rain and snow, and each load rule at exactly 30,000 / 40,000 lb and one pound above
 - geometry: line simplification keeps corners, drops straight runs, stays within tolerance
 - geocoding: coordinate input, caching, unknown places, network failures
 - recommendation: each ranking criterion deciding on its own, No Travel ranked last, the travel-time tie-break, mile-weighted average risk, rounding noise, reason and warning text
 - routing: detour alternatives, duplicate removal, out-and-back and too-slow detours rejected, failed detours, provider errors, `[lon, lat]` conversion, caching, per-step timelines
+- map coloring: splitting the route line at checkpoint boundaries, merging neighbours with the same risk level
 - checkpoints: placement for each interval, interpolated positions, constant-speed and step-based ETAs, segment miles summing to the route distance, merging a checkpoint next to the destination
 - weather: nearest-hour selection, units and request parameters, grid-cell sharing, chunked batches, caching, missing values, single vs. multiple location responses, outages
 - API endpoints: response shapes, weather and load-adjusted risk per checkpoint, one batched forecast lookup per plan, departure / interval / load validation (`400`) and upstream failures (`502`)
@@ -264,6 +267,7 @@ truck-routing-app/
         ├── App.tsx             trip form and route cards
         ├── api.ts              API client and types
         └── components/
+            ├── RouteDetails.tsx risk-by-distance bar and checkpoint timeline
             └── RouteMap.tsx    Leaflet map
 ```
 
@@ -301,6 +305,6 @@ Settings are read from `backend/.env` (template: [`backend/.env.example`](backen
 - [x] Step 5 – Hourly forecast at each checkpoint's ETA (Open-Meteo)
 - [x] Step 6 – Route recommendation (Severe miles, High miles, average risk, travel time)
 - [x] Step 7 – `POST /api/routes/plan` endpoint
-- [ ] Step 8 – Full trip form, risk-colored routes, checkpoint popups, route summaries
+- [x] Step 8 – Full trip form, risk-colored routes, checkpoint popups, route summaries
 - [ ] Step 9 – Weather heatmap with a 0–48 hour forecast slider
 - [ ] Step 10 – Deployment, final docs, walkthrough video

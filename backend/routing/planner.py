@@ -2,7 +2,8 @@
 
 from dataclasses import dataclass
 
-from .checkpoints import Checkpoint, build_checkpoints
+from .checkpoints import Checkpoint, build_checkpoints, route_miles, split_line
+from .geo import simplify
 from .recommendation import Recommendation, RouteSummary, recommend, summarize_route
 from .risk import CheckpointRisk, assess_checkpoint
 from .services.routing import Route
@@ -21,6 +22,29 @@ class PlannedCheckpoint:
         return {**self.checkpoint.to_dict(), 'weather': self.weather.to_dict(), 'risk': self.risk.to_dict()}
 
 
+def risk_segments(route, checkpoints):
+    """Split the route line into stretches of one risk level, for coloring the map.
+
+    Each checkpoint covers its segment miles; adjacent checkpoints with the same
+    level are merged so the map draws a few lines instead of one per checkpoint.
+    """
+    if len(route.geometry) < 2 or not checkpoints:
+        return []
+    cuts, mile = [], 0.0
+    for c in checkpoints[:-1]:
+        mile += c.checkpoint.segment_miles
+        cuts.append(mile)
+    pieces = split_line(route.geometry, route_miles(route), cuts)
+
+    merged = []
+    for c, piece in zip(checkpoints, pieces):
+        if merged and merged[-1][0] == c.risk.level:
+            merged[-1][1].extend(piece[1:])
+        else:
+            merged.append((c.risk.level, piece))
+    return [{'level': level.label, 'geometry': simplify(line)} for level, line in merged]
+
+
 @dataclass(frozen=True)
 class PlannedRoute:
     id: str
@@ -32,6 +56,7 @@ class PlannedRoute:
         return {
             'id': self.id,
             **self.route.to_dict(),
+            'risk_segments': risk_segments(self.route, self.checkpoints),
             'summary': self.summary.to_dict(),
             'rank': recommendation.ranking.index(self.id) + 1,
             'recommended': self.id == recommendation.route_id,

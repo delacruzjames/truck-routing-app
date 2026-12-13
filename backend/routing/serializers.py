@@ -76,6 +76,14 @@ class PlaceSerializer(serializers.Serializer):
     lon = serializers.FloatField()
 
 
+class RiskSegmentSerializer(serializers.Serializer):
+    level = serializers.CharField()
+    geometry = serializers.ListField(
+        child=serializers.ListField(child=serializers.FloatField()),
+        help_text='Stretch of the route at this risk level, as [[lat, lon], ...]',
+    )
+
+
 class RouteSummarySerializer(serializers.Serializer):
     miles_by_level = serializers.DictField(
         child=serializers.FloatField(), help_text='Road miles at each risk level (keys: Low ... No Travel)'
@@ -95,6 +103,7 @@ class RouteSerializer(serializers.Serializer):
         child=serializers.ListField(child=serializers.FloatField()),
         help_text='Route line as [[lat, lon], ...]',
     )
+    risk_segments = RiskSegmentSerializer(many=True)
     summary = RouteSummarySerializer()
     rank = serializers.IntegerField(help_text='1 = recommended')
     recommended = serializers.BooleanField()
